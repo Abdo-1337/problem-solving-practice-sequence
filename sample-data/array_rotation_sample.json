@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "sequence": {
+    "schema_version": 1,
+    "id": "bccda06c-026e-4445-af86-df20a9805a2a",
+    "title": "Array Rotation — Fundamentals",
+    "topic": "Arrays / Rotation",
+    "created_at": "2026-10-24T09:00:00+01:00",
+    "modified_at": "2026-10-24T09:00:00+01:00",
+    "current_problem_id": "771567aa-3673-4c19-9fed-d31c9f0acfb8",
+    "completed_problem_ids": [],
+    "deferred_problem_ids": [],
+    "last_action": null,
+    "status": "in_progress",
+    "problems": [
+      {
+        "id": "771567aa-3673-4c19-9fed-d31c9f0acfb8",
+        "title": "Rotate Array by K Steps",
+        "difficulty": "Easy",
+        "platform": "LeetCode",
+        "url": "https://leetcode.com/problems/rotate-array/",
+        "learning_goal": "Understand the in-place reversal algorithm (reverse whole, reverse left, reverse right) and why its O(1) space matters.",
+        "topic": "Arrays",
+        "hints": "Try reversing the whole array first, then reversing each half separately.",
+        "notes": "Edge cases: k larger than array length; empty array.",
+        "expected_complexity": "Time O(n), Space O(1)",
+        "personal_notes": ""
+      },
+      {
+        "id": "b731547b-912e-4b68-b056-699ee3a7ce47",
+        "title": "Search in Rotated Sorted Array",
+        "difficulty": "Medium",
+        "platform": "LeetCode",
+        "url": "https://leetcode.com/problems/search-in-rotated-sorted-array/",
+        "learning_goal": "Learn how to do binary search on a rotated sorted array by checking which half is sorted at each step.",
+        "topic": "Binary Search",
+        "hints": "After computing mid, check whether nums[left] <= nums[mid] to identify the sorted half.",
+        "notes": "Compare with the non-rotated binary search baseline.",
+        "expected_complexity": "Time O(log n), Space O(1)",
+        "personal_notes": ""
+      },
+      {
+        "id": "bdfebd3b-30d9-4448-8e29-3990c3a0a899",
+        "title": "Check if Array Is Sorted and Rotated",
+        "difficulty": "Easy",
+        "platform": "LeetCode",
+        "url": "https://leetcode.com/problems/check-if-array-is-sorted-and-rotated/",
+        "learning_goal": "Practice the count-of-drops heuristic: a sorted-and-rotated array has at most one position where nums[i] > nums[i+1].",
+        "topic": "Arrays",
+        "hints": "Count how many times nums[i] > nums[(i+1) % n]; the answer is true iff that count <= 1.",
+        "notes": "Don't forget the wrap-around comparison.",
+        "expected_complexity": "Time O(n), Space O(1)",
+        "personal_notes": ""
+      }
+    ]
+  }
+}

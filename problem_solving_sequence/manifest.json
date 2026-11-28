@@ -1,0 +1,9 @@
+{
+    "package": "problem_solving_sequence",
+    "name": "Problem Solving — Practice Sequence",
+    "version": "0.5.0rc1",
+    "min_point_version": 240600,
+    "max_point_version": 0,
+    "branch_index": 0,
+    "human_version": "Phase 5 release candidate (Desktop-only)"
+}
