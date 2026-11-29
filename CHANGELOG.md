@@ -2,6 +2,12 @@
 
 All notable changes to **Problem Solving — Practice Sequence** are documented here.
 
+## `1.0.0` (First Stable Public Release)
+
+### Release Finalization
+- **Version & Metadata Promotion:** Promoted `__version__`, `manifest.json`, `pyproject.toml`, `README.md`, `SECURITY.md`, and active user/compatibility/release documentation from `0.9.0rc4` to stable **`1.0.0`**, preserving `min_point_version: 240600` (`Anki 24.06+`).
+- **Verification & Packaging:** Re-ran offline suite (`390 passed, 61 skipped`) and full Anki `26.05` + PyQt6 offscreen suite (`451 passed, 0 failed, 0 skipped`), rebuilt `dist/problem_solving_sequence.ankiaddon` (`237,236` bytes, `42` files, SHA-256 `80fdb4de66a6fe0d3a16ab887ceac62107a811a1425d4b6f178b7551d504a248`), and confirmed `verify_ankiaddon.py` PASS (byte-for-byte source parity, valid AST, clean root layout, GNU AGPL-3.0 `LICENSE` included).
+
 ## `0.9.0rc4` (Phase 16 — Reliability, Cross-Device Compatibility & Public Release Preparation)
 
 ### Added & Improved

@@ -1,4 +1,4 @@
-# Known Limitations & Scope (`0.9.0rc4`)
+# Known Limitations & Scope (`1.0.0`)
 
 Honest summary of architectural boundaries and known constraints:
 
@@ -7,4 +7,4 @@ Honest summary of architectural boundaries and known constraints:
 3. **Local Machine Files vs Synced State:** Editor undo snapshots (`undo/`), diagnostic logs (`diagnostic.log`), device identity (`device_id.txt`), local appearance/widget preferences (`local_prefs.json`), and warm offline caches remain per-computer intentionally and are excluded from AnkiWeb sync.
 4. **No Invented Problem Timing:** Insights and Analytics strictly report recorded evaluations, attempts, completion rates, and active calendar days; per-problem solve durations are not tracked or fabricated.
 5. **Filtered Decks / Custom Study & Single-Card Note Model:** Cards inside temporary Filtered decks work through underlying `card.note()` lookups. Each Sequence note intentionally creates 1 Anki card whose active problem advances (`Problem 1 of N → 2 of N`) while SRS scheduling tracks the sequence note itself.
-6. **Runtime Verification Scope:** Live Desktop UI execution in `0.9.0rc4` was performed on **Anki 26.05 (Linux)**, and mobile/tablet card layouts (`320px`–`1024px`) were rendered in headless Chromium (`QtWebEngineView`). Native Android/iOS physical devices and macOS/Windows Desktop OSes were not locally executed in this test environment.
+6. **Runtime Verification Scope:** Live Desktop UI execution was performed on **Anki 26.05 (Linux)**, and mobile/tablet card layouts (`320px`–`1024px`) were rendered in headless Chromium (`QtWebEngineView`). Native Android/iOS physical devices and macOS/Windows Desktop OSes were not locally executed in this test environment.

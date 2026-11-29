@@ -9,7 +9,7 @@
 
 ## Supported Versions
 
-Only the latest release / release-candidate on `main` receives active security and bug fixes (`0.9.0rc4+` / upcoming `0.9.x` & `1.x`).
+Only the latest stable release on `main` receives active security and bug fixes (`1.0.0+` / `1.x`).
 
 ## Reporting a Vulnerability
 

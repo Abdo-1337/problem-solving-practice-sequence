@@ -1,6 +1,6 @@
 # Cross-Device & Platform Compatibility Overview
 
-This document summarizes cross-platform support for **Problem Solving — Practice Sequence (`0.9.0rc4`)**. Detailed per-client technical capability notes live in [`docs/PHASE16_COMPATIBILITY_MATRIX.md`](PHASE16_COMPATIBILITY_MATRIX.md) and [`docs/PHASE16_MOBILE_EXPERIENCE_REPORT.md`](PHASE16_MOBILE_EXPERIENCE_REPORT.md).
+This document summarizes cross-platform support for **Problem Solving — Practice Sequence (`1.0.0`)**. Detailed per-client technical capability notes live in [`docs/PHASE16_COMPATIBILITY_MATRIX.md`](PHASE16_COMPATIBILITY_MATRIX.md) and [`docs/PHASE16_MOBILE_EXPERIENCE_REPORT.md`](PHASE16_MOBILE_EXPERIENCE_REPORT.md).
 
 | Platform | Status | Card Reading, Hints & Notes | Progression & `SequenceState` | Sequence Hub / Editor / Insights | Collection Sync (`PSS Internal Data`) |
 |---|---|---|---|---|---|
