@@ -1,7 +1,48 @@
+# Virtual environments & caches
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+*$py.class
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
+*.egg-info/
+build/
+
+# Runtime local add-on user data & logs (never commit)
+problem_solving_sequence/diagnostic.log
+problem_solving_sequence/diagnostic.log.*
+problem_solving_sequence/undo/
+problem_solving_sequence/practice_events.jsonl
+problem_solving_sequence/gamification_state.json
+problem_solving_sequence/gamification_state.json.bak
+problem_solving_sequence/gamification_state.corrupt.*.json
+problem_solving_sequence/device_id.txt
+problem_solving_sequence/local_prefs.json
+problem_solving_sequence/portable_settings_cache.json
+
+# Anki collections, backups & secrets
+*.anki2
+*.anki2-wal
+*.anki2-shm
+*.apkg
+*.colpkg
+collection.media/
+.env
+.env.*
+*.pem
+*.key
+
+# Editor & OS metadata
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Generated release packages
+/dist/

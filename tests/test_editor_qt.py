@@ -322,3 +322,221 @@ class TestSequenceEditorDialog:
         assert dialog.result() != dialog.DialogCode.Accepted
         # Should have shown a warning
         assert called_with, "QMessageBox.warning should have been called"
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.2 — Qt regression tests (sync, undo, completed-sequence, save fail)
+# ---------------------------------------------------------------------------
+
+class TestPhase62QtRegression:
+
+    def _rows(self, dialog):
+        return dialog._row_widgets()
+
+    def test_edit_row_then_add_problem_preserves_edit(self, qapp):
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("Original P1", "Easy", "LeetCode", "Goal 1")
+        seq = make_sequence("Seq", "Arrays", [p1])
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+
+        self._rows(dialog)[0]._title_edit.setText("Unsaved P1")
+        dialog._add_btn.click()
+
+        rows = self._rows(dialog)
+        assert len(rows) == 2
+        assert rows[0].get_problem().title == "Unsaved P1"
+
+    def test_edit_row_then_move_preserves_edit(self, qapp):
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        p2 = make_problem("P2", "Medium", "LeetCode", "Goal 2")
+        seq = make_sequence("Seq", "Arrays", [p1, p2])
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+
+        self._rows(dialog)[0]._title_edit.setText("Edited P1")
+        self._rows(dialog)[0].down_button.click()
+
+        rows = self._rows(dialog)
+        assert [r.problem_id for r in rows] == [p2.id, p1.id]
+        assert rows[1].get_problem().title == "Edited P1"
+
+    def test_edit_row_then_duplicate_preserves_edit(self, qapp):
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        seq = make_sequence("Seq", "Arrays", [p1])
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+
+        self._rows(dialog)[0]._title_edit.setText("Edited P1")
+        self._rows(dialog)[0].duplicate_button.click()
+
+        rows = self._rows(dialog)
+        assert len(rows) == 2
+        assert rows[0].get_problem().title == "Edited P1"
+        assert rows[1].get_problem().title == "Edited P1 (copy)"
+
+    def test_edit_row_then_remove_another_row_preserves_edit(self, qapp):
+        from aqt.qt import QMessageBox
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        p2 = make_problem("P2", "Medium", "LeetCode", "Goal 2")
+        seq = make_sequence("Seq", "Arrays", [p1, p2])
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+
+        self._rows(dialog)[0]._title_edit.setText("Keep Me")
+        orig_q = QMessageBox.question
+        try:
+            QMessageBox.question = lambda *a, **kw: QMessageBox.StandardButton.Yes
+            self._rows(dialog)[1].remove_button.click()
+        finally:
+            QMessageBox.question = orig_q
+
+        rows = self._rows(dialog)
+        assert len(rows) == 1
+        assert rows[0].get_problem().title == "Keep Me"
+
+    def test_undo_after_edit_and_move_restores_contents_and_order(self, qapp):
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        p2 = make_problem("P2", "Medium", "LeetCode", "Goal 2")
+        seq = make_sequence("Seq", "Arrays", [p1, p2])
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+
+        dialog._title_edit.setText("Edited Seq")
+        self._rows(dialog)[0]._title_edit.setText("Edited P1")
+        self._rows(dialog)[0].down_button.click()
+
+        assert [r.problem_id for r in self._rows(dialog)] == [p2.id, p1.id]
+        assert self._rows(dialog)[1].get_problem().title == "Edited P1"
+
+        # Undo #1: restores [p1, p2] order with edited contents
+        dialog._undo_btn.click()
+        assert [r.problem_id for r in self._rows(dialog)] == [p1.id, p2.id]
+        assert self._rows(dialog)[0].get_problem().title == "Edited P1"
+        assert dialog._title_edit.text() == "Edited Seq"
+
+        # Undo #2: restores original title & P1 title
+        dialog._undo_btn.click()
+        assert self._rows(dialog)[0].get_problem().title == "P1"
+        assert dialog._title_edit.text() == "Seq"
+
+    def test_failed_persistence_does_not_accept_or_close_dialog(self, qapp):
+        from aqt.qt import QMessageBox
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        seq = make_sequence("Seq", "Arrays", [p1])
+
+        def failing_save(_seq):
+            raise RuntimeError("disk write failed")
+
+        dialog = DialogClass(
+            state=editor_state_from_sequence(seq),
+            on_save=failing_save,
+        )
+        self._rows(dialog)[0]._title_edit.setText("Still Here")
+
+        warnings = []
+        orig_warn = QMessageBox.warning
+        try:
+            QMessageBox.warning = lambda *a, **kw: warnings.append(a) or 0
+            dialog._on_save()
+        finally:
+            QMessageBox.warning = orig_warn
+
+        assert dialog.result() != dialog.DialogCode.Accepted
+        assert dialog.result_sequence() is None
+        assert warnings
+        assert self._rows(dialog)[0].get_problem().title == "Still Here"
+
+    def test_add_problem_to_completed_sequence_saves_cleanly(self, qapp):
+        from problem_solving_sequence import progression as P
+        DialogClass = make_sequence_editor_dialog_class()
+        p1 = make_problem("P1", "Easy", "LeetCode", "Goal 1")
+        seq = P.move_on(make_sequence("Seq", "Arrays", [p1]))
+        assert seq.is_completed()
+
+        dialog = DialogClass(state=editor_state_from_sequence(seq))
+        dialog._add_btn.click()
+        rows = self._rows(dialog)
+        rows[1]._title_edit.setText("P2")
+        rows[1]._goal_edit.setPlainText("Goal 2")
+
+        dialog._on_save()
+        assert dialog.result() == dialog.DialogCode.Accepted
+        saved = dialog.result_sequence()
+        assert saved is not None
+        assert saved.status == "in_progress"
+        assert saved.completion_at is None
+        assert len(saved.problems) == 2
+
+    def test_preview_crash_regression_all_scenarios(self, qapp):
+        from aqt.qt import QMessageBox, QTextBrowser, QTimer
+
+        DialogClass = make_sequence_editor_dialog_class()
+
+        # 1. Preview from newly created sequence with empty fields
+        dlg_new = DialogClass(state=new_editor_state())
+        p_new = dlg_new._create_preview_dialog()
+        assert "(No problem title yet)" in dlg_new._last_preview_html
+        assert "var(--pss" not in dlg_new._last_preview_html
+        p_new.accept()
+        p_new.deleteLater()
+        # Non-mutating Preview does not inject spurious undo steps
+        assert not dlg_new._state.can_undo()
+
+        # 2. Preview from existing sequence in edit mode + real button click modal cycle
+        p1 = make_problem("Existing Prob", "Easy", "LeetCode", "Base goal")
+        p2 = make_problem("Hard Followup", "Hard", "LeetCode", "Hard goal")
+        seq = make_sequence("Existing Seq", "Arrays", [p1, p2])
+        dlg = DialogClass(state=editor_state_from_sequence(seq))
+        assert dlg._state.dirty is False
+
+        closed_titles = []
+
+        def _click_and_close_preview():
+            def _auto_close():
+                for w in qapp.topLevelWidgets():
+                    if w.windowTitle() == "Card Preview" and w.isVisible():
+                        closed_titles.append(w.windowTitle())
+                        w.accept()
+
+            QTimer.singleShot(0, _auto_close)
+            dlg._preview_btn.click()
+
+        _click_and_close_preview()
+        assert closed_titles == ["Card Preview"]
+        assert "Existing Prob" in dlg._last_preview_html
+        assert "Hard Followup" in dlg._last_preview_html
+        # Returning from Preview preserves clean state & row count
+        assert dlg._state.dirty is False
+        assert len(self._rows(dlg)) == 2
+
+        # 3. Preview after editing long + HTML/special-char descriptions
+        long_goal = "Edge <case> & invariant \"check\" <script>alert(9)</script> " + ("x" * 6000)
+        self._rows(dlg)[0]._title_edit.setText("Edited <Vector> & {{NextProblem}}")
+        self._rows(dlg)[0]._goal_edit.setPlainText(long_goal)
+        _click_and_close_preview()
+        assert "Edited &lt;Vector&gt;" in dlg._last_preview_html
+        assert "<script>alert(9)</script>" not in dlg._last_preview_html
+        assert len(dlg._last_preview_html) > 5500
+
+        # 4. Preview after adding and removing problems + repeated open/close
+        dlg._add_btn.click()
+        assert len(self._rows(dlg)) == 3
+        orig_q = QMessageBox.question
+        try:
+            QMessageBox.question = lambda *a, **kw: QMessageBox.StandardButton.Yes
+            self._rows(dlg)[1].remove_button.click()
+        finally:
+            QMessageBox.question = orig_q
+        assert len(self._rows(dlg)) == 2
+
+        for _ in range(5):
+            prev_dlg = dlg._create_preview_dialog()
+            browsers = prev_dlg.findChildren(QTextBrowser)
+            assert len(browsers) == 1
+            assert "Edited" in browsers[0].toPlainText()
+            prev_dlg.reject()
+            prev_dlg.deleteLater()
+
+        # Editor controls & edited text still intact after repeated Preview open/close
+        assert self._rows(dlg)[0].get_problem().title == "Edited <Vector> & {{NextProblem}}"

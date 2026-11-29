@@ -1,0 +1,32 @@
+name: Tests & Static Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests-and-hygiene:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest==8.3.4
+      - name: Check git diff formatting & syntax compile
+        run: |
+          git diff --check
+          python -m compileall -q problem_solving_sequence tests
+      - name: Run offline pure-Python, 6-month simulation & cross-device template suites
+        run: pytest -q
+      - name: Verify Anki runtime-coupled tests with PyQt6 and anki Python package
+        run: |
+          python -m pip install PyQt6==6.7.1 anki==24.11 aqt==24.11
+          QT_QPA_PLATFORM=offscreen pytest -q

@@ -169,19 +169,25 @@ def simulate_pycmd_message(message: str, note) -> dict:
     we just bypass the actual hook registration.
     """
     from problem_solving_sequence.reviewer import (
-        parse_message, is_progression_action, dispatch_action,
+        parse_message, parse_evaluation_payload, is_progression_action, dispatch_action,
     )
     from problem_solving_sequence.storage import load_sequence, save_sequence
 
     parsed = parse_message(message)
     if parsed is None:
         return {"handled": False, "reason": "not a pss: message"}
-    action, _payload = parsed
+    action, payload = parsed
     if not is_progression_action(action or ""):
         return {"handled": False, "reason": f"unknown action {action!r}"}
 
+    outcome, criteria = parse_evaluation_payload(payload)
     seq = load_sequence(note)
-    result = dispatch_action(seq, action)
+    result = dispatch_action(
+        seq,
+        action,
+        self_evaluation=outcome,
+        evaluation_criteria=criteria,
+    )
     if result.suppressed_as_duplicate:
         return {"handled": True, "suppressed": True}
     if not result.success:
@@ -364,3 +370,26 @@ class TestReviewerSimulation:
         # Card back should now show "Sequence complete"
         html = render_card(sequence_note, "back")
         assert "Sequence complete" in html
+
+    def test_pycmd_json_self_evaluation_criteria_persists_to_anki_db(self, temp_col, sequence_note):
+        """Phase 9 E2E: interactive checklist + separate outcome persist cleanly in real SQLite."""
+        import json
+        from problem_solving_sequence.storage import load_sequence
+
+        payload = json.dumps({
+            "outcome": "solved_with_hints",
+            "criteria": ["explain_approach", "tested_edge_cases", "time_complexity"],
+        })
+        res = simulate_pycmd_message(f"pss:move_on:{payload}", sequence_note)
+        assert res["handled"] is True
+        assert res["last_action"] == "move_on"
+        temp_col.update_note(sequence_note)
+
+        reloaded = load_sequence(temp_col.get_note(sequence_note.id))
+        assert reloaded.history[-1].self_evaluation == "solved_with_hints"
+        assert reloaded.history[-1].evaluation_criteria == (
+            "explain_approach",
+            "tested_edge_cases",
+            "time_complexity",
+        )
+        assert reloaded.current_problem_id == reloaded.problems[1].id

@@ -1,0 +1,22 @@
+[project]
+name = "problem-solving-practice-sequence"
+version = "0.9.0rc4"
+description = "Anki Desktop add-on for structured Easy -> Medium -> Hard problem-solving practice sequences, interactive self-evaluation, analytics, and multi-device sync."
+readme = "README.md"
+license = { text = "AGPL-3.0-or-later" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Problem Solving — Practice Sequence Contributors" },
+]
+keywords = ["anki", "anki-addon", "problem-solving", "algorithms", "spaced-repetition"]
+
+[project.urls]
+Homepage = "https://github.com/Abdo-1337/problem-solving-practice-sequence"
+Repository = "https://github.com/Abdo-1337/problem-solving-practice-sequence"
+Issues = "https://github.com/Abdo-1337/problem-solving-practice-sequence/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]

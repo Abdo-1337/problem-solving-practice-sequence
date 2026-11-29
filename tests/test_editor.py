@@ -18,9 +18,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from dataclasses import replace
 from problem_solving_sequence import editor as E
+from problem_solving_sequence import progression as P
+from problem_solving_sequence import storage as S
 from problem_solving_sequence.models import (
     MAX_PROBLEMS_PER_SEQUENCE,
+    MAX_TITLE_LEN,
+    MAX_TOPIC_LEN,
     Problem,
     Sequence,
     ValidationError,
@@ -485,3 +490,228 @@ class TestIndependence:
         state_a = state_a.add_problem()
         assert state_a.total_problems() == 4
         assert state_b.total_problems() == 5  # unchanged
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.2 — Editor state synchronization, undo, and completed-sequence fixes
+# ---------------------------------------------------------------------------
+
+class TestPhase62EditorIntegrity:
+
+    def test_sync_edits_preserves_changes_across_structural_operations_and_undo(self):
+        """Unsaved edits synced before Add/Move/Duplicate/Remove survive and undo cleanly."""
+        state = make_test_state(2)
+        p1, p2 = state.sequence.problems
+        edited_p1 = replace(p1, title="Edited P1", learning_goal="New Goal")
+
+        # Sync edits before move down
+        state = state.sync_edits(title="Updated Seq", problems=[edited_p1, p2])
+        state = state.move_problem_down(p1.id)
+        assert [p.id for p in state.sequence.problems] == [p2.id, p1.id]
+        assert state.sequence.problems[1].title == "Edited P1"
+        assert state.sequence.problems[1].learning_goal == "New Goal"
+        assert state.sequence.title == "Updated Seq"
+
+        # Undo #1 restores order while keeping edited content
+        state = state.undo()
+        assert [p.id for p in state.sequence.problems] == [p1.id, p2.id]
+        assert state.sequence.problems[0].title == "Edited P1"
+
+        # Undo #2 restores original pre-edit content and title
+        state = state.undo()
+        assert state.sequence.problems[0].title == "Problem 1"
+        assert state.sequence.title == "Test"
+
+    def test_sync_edits_survives_add_duplicate_and_remove_other(self):
+        state = make_test_state(2)
+        p1, p2 = state.sequence.problems
+        edited_p1 = replace(p1, title="Edited P1", hints="use two pointers")
+
+        # Sync + Add
+        s_add = state.sync_edits(problems=[edited_p1, p2]).add_problem()
+        assert s_add.total_problems() == 3
+        assert s_add.sequence.problems[0].title == "Edited P1"
+        assert s_add.sequence.problems[0].hints == "use two pointers"
+
+        # Sync + Duplicate
+        s_dup = state.sync_edits(problems=[edited_p1, p2]).duplicate_problem(p1.id)
+        assert s_dup.total_problems() == 3
+        assert s_dup.sequence.problems[0].title == "Edited P1"
+        assert s_dup.sequence.problems[1].title == "Edited P1 (copy)"
+        assert s_dup.sequence.problems[1].hints == "use two pointers"
+
+        # Sync + Remove other row
+        s_rem = state.sync_edits(problems=[edited_p1, p2]).remove_problem(p2.id)
+        assert s_rem.total_problems() == 1
+        assert s_rem.sequence.problems[0].title == "Edited P1"
+        assert s_rem.sequence.problems[0].hints == "use two pointers"
+
+    def test_sync_edits_noop_does_not_push_undo_or_mark_dirty(self):
+        state = make_test_state(2)
+        assert not state.dirty
+        assert not state.can_undo()
+
+        # Equivalent normalized fields (e.g. topic="" vs None) must not push undo
+        p1, p2 = state.sequence.problems
+        same_p1 = replace(p1, topic="", hints="  ")
+        new_state = state.sync_edits(
+            title=state.sequence.title,
+            topic=state.sequence.topic,
+            problems=[same_p1, p2],
+        )
+        assert new_state is state
+        assert not new_state.dirty
+        assert not new_state.can_undo()
+
+    def test_add_problem_to_completed_sequence_reopens_and_saves(self):
+        seq = make_test_state(2).sequence
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+
+        state = E.editor_state_from_sequence(seq)
+        added = make_test_problem("Problem 3")
+        state = state.add_problem(added)
+
+        assert state.sequence.status == "in_progress"
+        assert state.sequence.completion_at is None
+        valid, errors = state.validate_for_save()
+        assert valid, errors
+
+        note = {name: "" for name in S.ALL_FIELD_NAMES}
+        S.save_sequence(note, state.sequence)
+        assert S.load_sequence(note).total_problems() == 3
+
+    def test_duplicate_problem_on_completed_sequence_reopens_and_saves(self):
+        seq = make_test_state(2).sequence
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+
+        state = E.editor_state_from_sequence(seq)
+        state = state.duplicate_problem(seq.problems[0].id)
+
+        assert state.sequence.status == "in_progress"
+        assert state.sequence.completion_at is None
+        valid, errors = state.validate_for_save()
+        assert valid, errors
+        S.save_sequence({name: "" for name in S.ALL_FIELD_NAMES}, state.sequence)
+
+    def test_reorder_completed_sequence_off_last_reopens_and_saves(self):
+        seq = make_test_state(2).sequence
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+        p1_id, p2_id = seq.problems[0].id, seq.problems[1].id
+
+        state = E.editor_state_from_sequence(seq)
+        state = state.move_problem_up(p2_id)
+        assert state.sequence.status == "in_progress"
+        assert state.sequence.completion_at is None
+        valid, errors = state.validate_for_save()
+        assert valid, errors
+        S.save_sequence({name: "" for name in S.ALL_FIELD_NAMES}, state.sequence)
+
+    def test_set_current_problem_backward_on_completed_reopens(self):
+        seq = make_test_state(2).sequence
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+
+        state = E.editor_state_from_sequence(seq)
+        state = state.set_current_problem(seq.problems[0].id)
+        assert state.sequence.status == "in_progress"
+        assert state.sequence.completion_at is None
+        assert state.is_valid_for_save()
+
+    def test_validate_for_save_catches_max_lengths_and_model_invariants(self):
+        state = make_test_state(2)
+        too_long_title = "x" * (MAX_TITLE_LEN + 1)
+        state_bad_title = state.update_metadata(title=too_long_title)
+        valid, errors = state_bad_title.validate_for_save()
+        assert not valid
+        assert any("max length" in e.lower() for e in errors)
+
+        too_long_topic = "t" * (MAX_TOPIC_LEN + 1)
+        state_bad_topic = state.update_metadata(topic=too_long_topic)
+        valid, errors = state_bad_topic.validate_for_save()
+        assert not valid
+        assert any("max length" in e.lower() for e in errors)
+
+        # Completed/deferred overlap is caught before acceptance
+        p1_id = state.sequence.problems[0].id
+        bad_seq = replace(
+            state.sequence,
+            completed_problem_ids=[p1_id],
+            deferred_problem_ids=[p1_id],
+        )
+        bad_state = E.editor_state_from_sequence(bad_seq)
+        valid, errors = bad_state.validate_for_save()
+        assert not valid
+        assert any("both completed and deferred" in e.lower() for e in errors)
+
+    def test_duplicate_problem_at_max_raises(self):
+        problems = [make_test_problem(f"P{i}") for i in range(MAX_PROBLEMS_PER_SEQUENCE)]
+        seq = make_sequence("S", "T", problems)
+        state = E.editor_state_from_sequence(seq)
+        with pytest.raises(ValidationError, match="maximum"):
+            state.duplicate_problem(problems[0].id)
+
+
+class TestExpandableAndDifficultyOrdering:
+
+    def test_adding_problem_to_completed_sequence_sets_expanded_current_and_keeps_progress(self):
+        p1 = make_problem(title="Easy Base", difficulty="Easy", platform="LeetCode", learning_goal="G1")
+        p2 = make_problem(title="Med Step", difficulty="Medium", platform="LeetCode", learning_goal="G2")
+        seq = make_sequence("Dynamic Set", "DP", [p1, p2])
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.status == "completed"
+        first_done = seq.first_completed_at
+
+        state = E.editor_state_from_sequence(seq)
+        p3 = make_problem(title="Hard Extension", difficulty="Hard", platform="LeetCode", learning_goal="G3")
+        state = state.add_problem(p3)
+
+        assert state.sequence.status == "in_progress"
+        assert state.sequence.completion_at is None
+        assert state.sequence.first_completed_at == first_done
+        assert state.sequence.lifecycle_state() == "expanded"
+        assert state.sequence.completed_problem_ids == [p1.id, p2.id]
+        assert state.sequence.current_problem_id == p3.id
+        valid, errors = state.validate_for_save()
+        assert valid, errors
+
+    def test_insert_problem_by_difficulty_and_sort_preserve_ids_and_progress(self):
+        p_hard = make_problem(title="Hard DP", difficulty="Hard", platform="LeetCode", learning_goal="G3")
+        p_easy = make_problem(title="Warmup", difficulty="Easy", platform="LeetCode", learning_goal="G1")
+        seq = make_sequence("Mixed", "DP", [p_hard, p_easy])
+        seq = P.mark_for_later(seq)  # defers p_hard, current remains p_hard
+
+        state = E.editor_state_from_sequence(seq)
+        state = state.set_current_problem(p_easy.id)
+        state = state.sort_by_difficulty()
+        assert [p.id for p in state.sequence.problems] == [p_easy.id, p_hard.id]
+        assert state.sequence.deferred_problem_ids == [p_hard.id]
+        assert state.sequence.current_problem_id == p_easy.id
+
+        p_med = make_problem(title="Medium Step", difficulty="Medium", platform="LeetCode", learning_goal="G2")
+        state = state.insert_problem_by_difficulty(p_med)
+        assert [p.id for p in state.sequence.problems] == [p_easy.id, p_med.id, p_hard.id]
+
+    def test_editor_resume_problem_switches_to_deferred_or_incomplete_and_clears_deferred(self):
+        p1 = make_problem(title="P1", difficulty="Easy", platform="LeetCode", learning_goal="G1")
+        p2 = make_problem(title="P2", difficulty="Medium", platform="LeetCode", learning_goal="G2")
+        seq = make_sequence("S", "T", [p1, p2])
+        seq = P.mark_for_later(seq)  # defers p1
+        assert seq.deferred_problem_ids == [p1.id]
+
+        state = E.editor_state_from_sequence(seq)
+        state = state.set_current_problem(p2.id)
+        assert state.sequence.current_problem_id == p2.id
+
+        state = state.resume_problem(p1.id)
+        assert state.sequence.current_problem_id == p1.id
+        assert p1.id not in state.sequence.deferred_problem_ids
+        valid, errors = state.validate_for_save()
+        assert valid, errors

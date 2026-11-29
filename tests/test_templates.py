@@ -60,10 +60,12 @@ class TestTemplateGeneration:
 
     def test_afmt_contains_self_evaluation_checklist(self):
         afmt = T.generate_afmt()
-        assert "Did I solve it independently?" in afmt
-        assert "Can I explain my approach" in afmt
-        assert "Did I test edge cases?" in afmt
-        assert "Can I explain time and space complexity" in afmt
+        assert "I solved the problem independently." in afmt
+        assert "I can explain why my solution works." in afmt
+        assert "I tested important edge cases." in afmt
+        assert "I understand the time complexity." in afmt
+        assert "I understand the space complexity." in afmt
+        assert "I can recognize when to apply this pattern to another problem." in afmt
 
     def test_afmt_next_problem_or_completion(self):
         afmt = T.generate_afmt()
@@ -82,10 +84,11 @@ class TestTemplateGeneration:
         assert "{{#CurrentExpectedComplexity}}" in afmt
         assert "{{#ObsidianURL}}" in afmt
 
-    def test_css_has_sky_blue_accent(self):
+    def test_css_has_rawdah_accent_tokens(self):
         css = T.generate_css()
-        assert "#0EA5E9" in css  # primary sky-blue
-        assert "#0369A1" in css  # deeper accent
+        assert "--pss-accent-text:" in css
+        assert "#145A4A" in css  # Deep Cypress Emerald light primary
+        assert "#5DC2A6" in css  # Dark-mode sage accent text
 
     def test_css_supports_dark_theme(self):
         css = T.generate_css()
@@ -229,3 +232,195 @@ class TestAnkiCoupledFunctionsRaise:
     def test_get_notes_of_type_requires_col(self):
         with pytest.raises(RuntimeError, match="real Anki collection"):
             NT.get_notes_of_type(col=None)
+
+
+class TestAnswerTemplateSelfEvalAndRefreshBridge:
+
+    def test_afmt_includes_interactive_checkboxes_separate_outcome_and_feedback_bridge(self):
+        afmt = T.generate_afmt()
+        # Genuine interactive checkboxes using stable criterion IDs
+        assert 'type="checkbox"' in afmt
+        assert "pss-crit-checkbox" in afmt
+        for cid in (
+            "solved_independently",
+            "explain_approach",
+            "tested_edge_cases",
+            "time_complexity",
+            "space_complexity",
+            "pattern_recognition",
+        ):
+            assert f'value="{cid}"' in afmt
+        # Separate overall outcome pills
+        assert "pss-eval-btn" in afmt
+        assert "solved_with_hints" in afmt
+        assert "struggled" in afmt
+        assert "window.pssGetEvaluationState" in afmt
+        assert "window.pssMarkEvaluationSaved" in afmt
+        assert "window.pssShowFeedback" in afmt
+        assert "window.pssEnableButtons" in afmt
+        assert "window.pssApplyProgressionState" in afmt
+        # Must NOT emit the premature optimistic toast inside JS before Python confirms save
+        assert "Saved. Answer the card to continue." not in afmt
+        assert "Saved and moving on" not in afmt
+
+    def test_upgrade_also_upgrades_unmodified_phase8_template_to_phase9(self):
+        phase8_model = {
+            "id": 125,
+            "name": T.NOTE_TYPE_NAME,
+            "flds": [{"name": n} for n in T.ALL_FIELD_NAMES],
+            "tmpls": [{
+                "name": T.CARD_TEMPLATE_NAME,
+                "qfmt": (
+                    "<div class='pss-card'>{{SequenceTitle}}{{CurrentProblem}}"
+                    "Attempt the problem independently before flipping the card.</div>"
+                ),
+                "afmt": (
+                    "{{FrontSide}}<div>Did I solve it independently?</div>"
+                    "<div>Can I explain time and space complexity when relevant?</div>"
+                    "<button onclick=\"window.pssSelectEval('struggled', this)\"></button>"
+                    "<button class='pss-btn pss-move-on' onclick=\"window.pssAction('move_on')\"></button>"
+                    "<script>window.pssShowFeedback = function(){};</script>"
+                ),
+            }],
+            "css": ".pss-card {} .pss-eval-btn {}",
+        }
+        rep = NT.inspect_notetype_compatibility(phase8_model)
+        assert rep.status == "legacy_default"
+        assert rep.template_needs_upgrade is True
+
+        class FakeModels:
+            def __init__(self, m):
+                self._m = m
+                self.saved = False
+            def by_name(self, _name):
+                return self._m
+            def save(self, m):
+                self._m = m
+                self.saved = True
+
+        col = type("Col", (), {"models": FakeModels(phase8_model)})()
+        out = NT.upgrade_notetype_safely(col, allow_overwrite_customized=False)
+        assert out.status == "up_to_date"
+        assert col.models.saved is True
+        assert "pss-crit-checkbox" in phase8_model["tmpls"][0]["afmt"]
+        assert "pss-crit-checkbox" in phase8_model["css"]
+
+
+class TestExistingProfileCompatibilityAndSafeUpgrade:
+
+    def test_inspect_and_upgrade_preserves_customized_templates_and_upgrades_legacy_default(self):
+        # 1. Current canonical dict reports up_to_date
+        canon = NT.get_canonical_notetype_dict()
+        rep_canon = NT.inspect_notetype_compatibility(canon)
+        assert rep_canon.status == "up_to_date"
+        assert rep_canon.missing_fields == []
+
+        # 2. Legacy unmodified Phase 5/7 default template is detected safely
+        legacy_model = {
+            "id": 123,
+            "name": T.NOTE_TYPE_NAME,
+            "flds": [{"name": n} for n in T.ALL_FIELD_NAMES[:12]],  # missing 5 EXTRA_DERIVED fields
+            "tmpls": [{
+                "name": T.CARD_TEMPLATE_NAME,
+                "qfmt": T.generate_qfmt(),
+                "afmt": (
+                    "{{FrontSide}}<div>Did I solve it independently?</div>"
+                    "<button class='pss-btn pss-move-on' onclick=\"pssAction('move_on')\">Move on</button>"
+                    "<script>window.pssAction = pssAction; "
+                    "/* Saved. Answer the card to continue. */ "
+                    "window.pssRefresh = function() {};</script>"
+                ),
+            }],
+            "css": ".pss-card {}",
+        }
+        rep_legacy = NT.inspect_notetype_compatibility(legacy_model)
+        assert rep_legacy.status == "legacy_default"
+        assert rep_legacy.template_needs_upgrade is True
+        assert len(rep_legacy.missing_fields) == 5
+
+        # 3. Customized user template is NEVER overwritten unless explicitly opted in
+        custom_model = {
+            "id": 124,
+            "name": T.NOTE_TYPE_NAME,
+            "flds": [{"name": n} for n in T.ALL_FIELD_NAMES],
+            "tmpls": [{
+                "name": T.CARD_TEMPLATE_NAME,
+                "qfmt": "<div class='my-custom-front'>{{CurrentProblem}}</div>",
+                "afmt": "<div class='my-custom-back'><button class='pss-btn' onclick=\"pssAction('move_on')\">Next</button></div>",
+            }],
+            "css": ".my-custom-front { color: red; }",
+        }
+
+        class FakeModels:
+            def __init__(self, m):
+                self._m = m
+                self.saved = False
+            def by_name(self, _name):
+                return self._m
+            def save(self, m):
+                self._m = m
+                self.saved = True
+
+        col_custom = type("Col", (), {"models": FakeModels(custom_model)})()
+        out_custom = NT.upgrade_notetype_safely(col_custom, allow_overwrite_customized=False)
+        assert out_custom.status == "user_customized"
+        assert col_custom.models.saved is False
+        assert "my-custom-front" in custom_model["tmpls"][0]["qfmt"]
+
+        col_legacy = type("Col", (), {"models": FakeModels(legacy_model)})()
+        out_legacy = NT.upgrade_notetype_safely(col_legacy, allow_overwrite_customized=False)
+        assert out_legacy.status == "up_to_date"
+        assert col_legacy.models.saved is True
+        assert len(legacy_model["flds"]) == len(T.ALL_FIELD_NAMES)
+        assert "window.pssShowFeedback" in legacy_model["tmpls"][0]["afmt"]
+
+
+class TestPreviewRendering:
+    def test_preview_renders_conditionals_and_escapes_html_and_mustache_injections(self):
+        from problem_solving_sequence.models import make_problem, make_sequence
+
+        p1 = make_problem(
+            'Solve <vector<int>> & {{NextProblem}} <script>alert("xss")</script>',
+            "Medium",
+            "Custom",
+            "Use two pointers & avoid <O(N^2)>!",
+            url="",
+            hints="Keep <b>window</b> invariant",
+        )
+        p2 = make_problem("Follow Up <Next>", "Hard", "LeetCode", "Goal 2")
+        seq = make_sequence("Sliding <Window> & Arrays", "Arrays", [p1, p2])
+
+        front, back = T.render_template_preview_parts(seq)
+        assert "{{FrontSide}}" not in back
+        assert "{{#NextProblem}}" not in back
+        assert "{{^NextProblem}}" not in back
+        assert "Sequence complete." not in back
+        assert "<script>" not in front
+        assert "<script>" not in back
+        assert "&lt;vector&lt;int&gt;&gt;" in front
+        assert "Follow Up &lt;Next&gt;" in back
+        assert "Obsidian Reference" not in back
+        assert "Expected Complexity" not in back
+
+        for dark in (False, True):
+            full_html = T.render_sequence_preview_html(seq, dark_mode=dark)
+            assert "<script>" not in full_html
+            assert "&lt;vector&lt;int&gt;&gt;" in full_html
+            assert "Hints" in full_html
+            assert "Obsidian Reference" not in full_html
+            assert "Follow Up &lt;Next&gt;" in full_html
+
+    def test_preview_completed_sequence_hides_next_problem_and_empty_fields_safely(self):
+        from problem_solving_sequence import progression as P
+        from problem_solving_sequence.models import make_problem, make_sequence
+
+        p1 = make_problem("", "Easy", "", "")
+        seq = P.move_on(make_sequence("", "", [p1]))
+        front, back = T.render_template_preview_parts(seq)
+        assert "Sequence complete." in back
+        assert "{{^NextProblem}}" not in back
+        full_html = T.render_sequence_preview_html(seq, dark_mode=False)
+        assert "(Untitled sequence)" in full_html
+        assert "(No problem title yet)" in full_html
+        assert "(No learning goal yet)" in full_html
+        assert "Sequence complete" in full_html

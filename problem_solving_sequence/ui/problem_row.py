@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..models import Problem, ValidationError, validate_problem
+from ..theme import detect_anki_dark_mode, get_tokens, qt_badge_stylesheet
 
 
 # ---------------------------------------------------------------------------
@@ -115,37 +116,62 @@ def make_problem_row_widget():
     class ProblemRow(QWidget):
         """Editor widget for a single Problem."""
 
-        def __init__(self, position: int, problem: Problem, parent=None):
+        def __init__(
+            self,
+            position: int,
+            problem: Problem,
+            parent=None,
+            *,
+            progression_status: str = "",
+        ):
             super().__init__(parent)
             self._position = position
             self._problem = problem
+            self._progression_status = progression_status
             self._build_ui()
             self._refresh_title_preview()
+            self.set_progression_status(progression_status)
 
         # ----- UI construction ----------------------------------------
 
         def _build_ui(self):
             outer = QVBoxLayout(self)
-            outer.setContentsMargins(8, 8, 8, 8)
+            outer.setContentsMargins(4, 3, 4, 3)
 
-            # Outer frame so each row is visually distinct
+            # Outer frame styled cleanly by Rawdah QFrame#pssRowFrame stylesheet
+            self._dark_mode = detect_anki_dark_mode()
+            t = get_tokens(self._dark_mode)
             self._frame = QFrame()
-            self._frame.setFrameShape(QFrame.Shape.Box)
+            self._frame.setObjectName("pssRowFrame")
             outer.addWidget(self._frame)
 
             inner = QVBoxLayout(self._frame)
+            inner.setContentsMargins(10, 8, 10, 8)
+            inner.setSpacing(5)
 
             # Header row
             header = QHBoxLayout()
+            header.setSpacing(6)
             self._position_label = QLabel(f"#{self._position}")
             self._position_label.setStyleSheet(
-                "font-weight: bold; color: #0369A1;"
+                f"font-weight: bold; color: {t.primary_accent_text};"
             )
             header.addWidget(self._position_label)
 
             self._title_preview = QLabel(self._problem.title or "(untitled)")
-            self._title_preview.setStyleSheet("font-style: italic; color: #64748B;")
+            self._title_preview.setStyleSheet(f"font-weight: 600; color: {t.text_primary};")
             header.addWidget(self._title_preview, stretch=1)
+
+            self._status_badge = QLabel("")
+            self._status_badge.setStyleSheet(
+                "font-size: 11px; padding: 1px 6px; border-radius: 4px;"
+            )
+            header.addWidget(self._status_badge)
+
+            self._focus_btn = QToolButton()
+            self._focus_btn.setText("Focus")
+            self._focus_btn.setToolTip("Make this problem current / resume if deferred")
+            header.addWidget(self._focus_btn)
 
             # Up / Down / Duplicate / Remove buttons
             self._up_btn = QToolButton()
@@ -165,61 +191,78 @@ def make_problem_row_widget():
 
             self._rm_btn = QToolButton()
             self._rm_btn.setText("×")
-            self._rm_btn.setStyleSheet("color: #DC2626; font-weight: bold;")
+            self._rm_btn.setStyleSheet(f"color: {t.error}; font-weight: bold;")
             self._rm_btn.setToolTip("Remove")
             header.addWidget(self._rm_btn)
 
             inner.addLayout(header)
 
-            # Required: title
-            inner.addWidget(QLabel("Title *"))
+            # Compact primary grid row: Title * | Difficulty * | Platform *
+            top_fields = QHBoxLayout()
+            top_fields.setSpacing(6)
+            top_fields.addWidget(QLabel("Title *"))
             self._title_edit = QLineEdit(self._problem.title)
+            self._title_edit.setPlaceholderText("Problem title")
             self._title_edit.textChanged.connect(self._on_title_changed)
-            inner.addWidget(self._title_edit)
+            top_fields.addWidget(self._title_edit, stretch=3)
 
-            # Required: difficulty + platform side by side
-            row = QHBoxLayout()
-            row.addWidget(QLabel("Difficulty *"))
+            top_fields.addWidget(QLabel("Tier *"))
             self._difficulty_combo = QComboBox()
             self._difficulty_combo.setEditable(True)
             self._difficulty_combo.addItems(DIFFICULTY_PRESETS)
             self._difficulty_combo.setCurrentText(self._problem.difficulty)
-            row.addWidget(self._difficulty_combo, stretch=1)
+            top_fields.addWidget(self._difficulty_combo, stretch=1)
 
-            row.addWidget(QLabel("Platform *"))
+            top_fields.addWidget(QLabel("Platform *"))
             self._platform_combo = QComboBox()
             self._platform_combo.setEditable(True)
             self._platform_combo.addItems(PLATFORM_PRESETS)
             self._platform_combo.setCurrentText(self._problem.platform)
-            row.addWidget(self._platform_combo, stretch=1)
-            inner.addLayout(row)
+            top_fields.addWidget(self._platform_combo, stretch=1)
+            inner.addLayout(top_fields)
 
-            # Required: URL (with "offline" checkbox per correction B)
-            inner.addWidget(QLabel("Problem URL (optional)"))
+            # Compact URL row
             url_row = QHBoxLayout()
+            url_row.setSpacing(6)
+            url_row.addWidget(QLabel("URL"))
             self._url_edit = QLineEdit(self._problem.url)
             self._url_edit.setPlaceholderText("https://...")
             url_row.addWidget(self._url_edit, stretch=1)
             self._offline_checkbox = QCheckBox("Offline / no URL")
             self._offline_checkbox.setChecked(not self._problem.url)
+            self._url_edit.setEnabled(bool(self._problem.url))
             self._offline_checkbox.toggled.connect(self._on_offline_toggled)
             url_row.addWidget(self._offline_checkbox)
             inner.addLayout(url_row)
 
-            # Required: learning goal
-            inner.addWidget(QLabel("Learning goal *"))
+            # Compact learning goal
+            goal_lbl = QLabel("Learning goal *")
+            goal_lbl.setStyleSheet(f"font-size: 11.5px; color: {t.text_secondary};")
+            inner.addWidget(goal_lbl)
             self._goal_edit = QTextEdit(self._problem.learning_goal)
-            self._goal_edit.setMaximumHeight(60)
+            self._goal_edit.setMaximumHeight(46)
             inner.addWidget(self._goal_edit)
 
-            # Optional fields (collapsible)
+            # Optional toggle + subtle UUID inline
+            opt_bar = QHBoxLayout()
             self._optional_toggle = QPushButton("▷ Optional fields")
             self._optional_toggle.setFlat(True)
             self._optional_toggle.clicked.connect(self._toggle_optional)
-            inner.addWidget(self._optional_toggle)
+            opt_bar.addWidget(self._optional_toggle)
+            opt_bar.addStretch(1)
+            self._id_label = QLabel(f"id: {self._problem.id[:8]}...")
+            self._id_label.setStyleSheet(
+                f"font-family: monospace; color: {t.text_muted}; font-size: 10px;"
+            )
+            self._id_label.setToolTip(self._problem.id)
+            self._id_label.mousePressEvent = lambda _e: self._copy_id()
+            opt_bar.addWidget(self._id_label)
+            inner.addLayout(opt_bar)
 
             self._optional_container = QWidget()
             opt_layout = QVBoxLayout(self._optional_container)
+            opt_layout.setContentsMargins(6, 4, 6, 4)
+            opt_layout.setSpacing(4)
 
             opt_layout.addWidget(QLabel("Topic / subtopic"))
             self._topic_edit = QLineEdit(self._problem.topic or "")
@@ -227,12 +270,12 @@ def make_problem_row_widget():
 
             opt_layout.addWidget(QLabel("Hints"))
             self._hints_edit = QTextEdit(self._problem.hints or "")
-            self._hints_edit.setMaximumHeight(60)
+            self._hints_edit.setMaximumHeight(52)
             opt_layout.addWidget(self._hints_edit)
 
             opt_layout.addWidget(QLabel("Notes / approach reminders"))
             self._notes_edit = QTextEdit(self._problem.notes or "")
-            self._notes_edit.setMaximumHeight(60)
+            self._notes_edit.setMaximumHeight(52)
             opt_layout.addWidget(self._notes_edit)
 
             opt_layout.addWidget(QLabel("Expected complexity"))
@@ -241,23 +284,11 @@ def make_problem_row_widget():
 
             opt_layout.addWidget(QLabel("Personal notes (Obsidian link goes here as [obsidian: vault/path])"))
             self._personal_notes_edit = QTextEdit(self._problem.personal_notes or "")
-            self._personal_notes_edit.setMaximumHeight(60)
+            self._personal_notes_edit.setMaximumHeight(52)
             opt_layout.addWidget(self._personal_notes_edit)
 
             self._optional_container.setVisible(False)
             inner.addWidget(self._optional_container)
-
-            # Stable UUID label at bottom
-            id_row = QHBoxLayout()
-            id_row.addStretch(1)
-            self._id_label = QLabel(f"id: {self._problem.id[:8]}...")
-            self._id_label.setStyleSheet(
-                "font-family: monospace; color: #94A3B8; font-size: 10px;"
-            )
-            self._id_label.setToolTip(self._problem.id)
-            self._id_label.mousePressEvent = lambda _e: self._copy_id()
-            id_row.addWidget(self._id_label)
-            inner.addLayout(id_row)
 
         # ----- Public API used by the SequenceEditorDialog -----------
 
@@ -289,20 +320,64 @@ def make_problem_row_widget():
         def set_problem(self, problem: Problem) -> None:
             """Populate fields from a Problem object."""
             self._problem = problem
-            self._title_edit.setText(problem.title)
-            self._difficulty_combo.setCurrentText(problem.difficulty)
-            self._platform_combo.setCurrentText(problem.platform)
-            self._url_edit.setText(problem.url)
-            self._offline_checkbox.setChecked(not problem.url)
-            self._goal_edit.setPlainText(problem.learning_goal)
-            self._topic_edit.setText(problem.topic or "")
-            self._hints_edit.setPlainText(problem.hints or "")
-            self._notes_edit.setPlainText(problem.notes or "")
-            self._complexity_edit.setText(problem.expected_complexity or "")
-            self._personal_notes_edit.setPlainText(problem.personal_notes or "")
+            widgets = (
+                self._title_edit,
+                self._difficulty_combo,
+                self._platform_combo,
+                self._url_edit,
+                self._offline_checkbox,
+                self._goal_edit,
+                self._topic_edit,
+                self._hints_edit,
+                self._notes_edit,
+                self._complexity_edit,
+                self._personal_notes_edit,
+            )
+            for w in widgets:
+                w.blockSignals(True)
+            try:
+                self._title_edit.setText(problem.title)
+                self._difficulty_combo.setCurrentText(problem.difficulty)
+                self._platform_combo.setCurrentText(problem.platform)
+                self._url_edit.setText(problem.url)
+                self._offline_checkbox.setChecked(not problem.url)
+                self._url_edit.setEnabled(bool(problem.url))
+                self._goal_edit.setPlainText(problem.learning_goal)
+                self._topic_edit.setText(problem.topic or "")
+                self._hints_edit.setPlainText(problem.hints or "")
+                self._notes_edit.setPlainText(problem.notes or "")
+                self._complexity_edit.setText(problem.expected_complexity or "")
+                self._personal_notes_edit.setPlainText(problem.personal_notes or "")
+            finally:
+                for w in widgets:
+                    w.blockSignals(False)
             self._id_label.setText(f"id: {problem.id[:8]}...")
             self._id_label.setToolTip(problem.id)
             self._refresh_title_preview()
+
+        def is_optional_expanded(self) -> bool:
+            return self._optional_container.isVisible()
+
+        def set_optional_expanded(self, expanded: bool) -> None:
+            self._optional_container.setVisible(expanded)
+            self._optional_toggle.setText(
+                "▽ Optional fields" if expanded else "▷ Optional fields"
+            )
+
+        def connect_change_callback(self, callback) -> None:
+            """Invoke `callback` whenever any editable field changes."""
+            cb = lambda *_args: callback()
+            self._title_edit.textChanged.connect(cb)
+            self._difficulty_combo.currentTextChanged.connect(cb)
+            self._platform_combo.currentTextChanged.connect(cb)
+            self._url_edit.textChanged.connect(cb)
+            self._offline_checkbox.toggled.connect(cb)
+            self._goal_edit.textChanged.connect(cb)
+            self._topic_edit.textChanged.connect(cb)
+            self._hints_edit.textChanged.connect(cb)
+            self._notes_edit.textChanged.connect(cb)
+            self._complexity_edit.textChanged.connect(cb)
+            self._personal_notes_edit.textChanged.connect(cb)
 
         def set_position(self, position: int) -> None:
             self._position = position
@@ -338,8 +413,40 @@ def make_problem_row_widget():
             return self._rm_btn
 
         @property
+        def focus_button(self):
+            return self._focus_btn
+
+        @property
         def problem_id(self) -> str:
             return self._problem.id
+
+        def set_progression_status(self, status: str) -> None:
+            """Display 'Current', 'Completed', 'Deferred', or '' badge cleanly."""
+            self._progression_status = status
+            if not status:
+                self._status_badge.setVisible(False)
+                self._focus_btn.setEnabled(True)
+                self._focus_btn.setText("Focus")
+                return
+            self._status_badge.setVisible(True)
+            self._status_badge.setText(status)
+            dark = getattr(self, "_dark_mode", False)
+            if status == "Current":
+                self._status_badge.setStyleSheet(qt_badge_stylesheet("active", dark))
+                self._focus_btn.setEnabled(False)
+                self._focus_btn.setText("Current")
+            elif status == "Completed":
+                self._status_badge.setStyleSheet(qt_badge_stylesheet("completed", dark))
+                self._focus_btn.setEnabled(True)
+                self._focus_btn.setText("Focus")
+            elif status == "Deferred":
+                self._status_badge.setStyleSheet(qt_badge_stylesheet("deferred", dark))
+                self._focus_btn.setEnabled(True)
+                self._focus_btn.setText("Resume")
+            else:
+                self._status_badge.setStyleSheet(qt_badge_stylesheet("not_started", dark))
+                self._focus_btn.setEnabled(True)
+                self._focus_btn.setText("Focus")
 
         # ----- Internal handlers --------------------------------------
 

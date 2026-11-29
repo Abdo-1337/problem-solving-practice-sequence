@@ -1,0 +1,74 @@
+[
+  {
+    "innerWidth": 320,
+    "minInteractiveHeight": 44,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 305,
+    "tappableCount": 17,
+    "screenshot": "mobile_320_phone_light.png",
+    "viewport": "320x760",
+    "dark_mode": false
+  },
+  {
+    "innerWidth": 375,
+    "minInteractiveHeight": 44,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 360,
+    "tappableCount": 17,
+    "screenshot": "mobile_375_phone_dark.png",
+    "viewport": "375x840",
+    "dark_mode": true
+  },
+  {
+    "innerWidth": 430,
+    "minInteractiveHeight": 44,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 415,
+    "tappableCount": 17,
+    "screenshot": "mobile_430_longtext_light.png",
+    "viewport": "430x880",
+    "dark_mode": false
+  },
+  {
+    "innerWidth": 768,
+    "minInteractiveHeight": 36,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 768,
+    "tappableCount": 17,
+    "screenshot": "tablet_768_portrait_light.png",
+    "viewport": "768x960",
+    "dark_mode": false
+  },
+  {
+    "innerWidth": 1024,
+    "minInteractiveHeight": 22,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 1024,
+    "tappableCount": 17,
+    "screenshot": "tablet_1024_landscape_dark.png",
+    "viewport": "1024x760",
+    "dark_mode": true
+  },
+  {
+    "innerWidth": 1160,
+    "minInteractiveHeight": 22,
+    "mobileCompanionText": "Mobile / Web Reviewer: Hints, Notes, and reflection drafts work here cleanly. Sequence advancement saves when opened in Anki Desktop.",
+    "mobileCompanionVisible": true,
+    "overflowPx": 0,
+    "scrollWidth": 1160,
+    "tappableCount": 17,
+    "screenshot": "desktop_1160_reviewer_light.png",
+    "viewport": "1160x820",
+    "dark_mode": false
+  }
+]

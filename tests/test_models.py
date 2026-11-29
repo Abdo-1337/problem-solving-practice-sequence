@@ -331,6 +331,49 @@ class TestSequenceValidation:
             assert_invariants(seq)
 
 
+class TestAssertInvariantsAlignment:
+
+    def test_assert_invariants_rejects_invalid_status(self):
+        seq = make_simple_sequence(3)
+        seq.status = "weird"
+        with pytest.raises(ValidationError, match="status"):
+            assert_invariants(seq)
+
+    def test_assert_invariants_completed_requires_last_as_current(self):
+        seq = make_simple_sequence(3)
+        seq.completed_problem_ids = [p.id for p in seq.problems]
+        seq.status = "completed"
+        seq.completion_at = M.now_iso()
+        with pytest.raises(InconsistentStateError, match="not the last"):
+            assert_invariants(seq)
+
+    def test_assert_invariants_completed_requires_all_problems_completed(self):
+        seq = make_simple_sequence(3)
+        seq.completed_problem_ids = [seq.problems[0].id, seq.problems[2].id]
+        seq.current_problem_id = seq.problems[-1].id
+        seq.status = "completed"
+        seq.completion_at = M.now_iso()
+        with pytest.raises(InconsistentStateError, match="completed_problem_ids"):
+            assert_invariants(seq)
+
+    def test_assert_invariants_completed_requires_completion_at(self):
+        seq = make_simple_sequence(3)
+        seq.completed_problem_ids = [p.id for p in seq.problems]
+        seq.current_problem_id = seq.problems[-1].id
+        seq.status = "completed"
+        seq.completion_at = None
+        with pytest.raises(InconsistentStateError, match="completion_at"):
+            assert_invariants(seq)
+
+    def test_assert_invariants_valid_completed_passes(self):
+        seq = make_simple_sequence(3)
+        seq.completed_problem_ids = [p.id for p in seq.problems]
+        seq.current_problem_id = seq.problems[-1].id
+        seq.status = "completed"
+        seq.completion_at = M.now_iso()
+        assert_invariants(seq)
+
+
 # ---------------------------------------------------------------------------
 # Serialization round-trip
 # ---------------------------------------------------------------------------
@@ -574,3 +617,116 @@ class TestSampleData:
         assert seq.current_problem_id == seq.problems[0].id
         assert seq.completed_problem_ids == []
         assert seq.status == "in_progress"
+
+
+class TestVisionLifecycleAndDifficultyHelpers:
+
+    def test_self_evaluation_and_history_entry_round_trip(self):
+        assert M.normalize_self_evaluation(None) is None
+        assert M.normalize_self_evaluation("  solved_independently ") == "solved_independently"
+        assert M.normalize_self_evaluation("solved_with_hints") == "solved_with_hints"
+        assert M.normalize_self_evaluation("struggled") == "struggled"
+        with pytest.raises(ValueError, match="unknown self_evaluation"):
+            M.normalize_self_evaluation("unknown_tag")
+
+        p1 = make_problem(
+            title="Two Sum", difficulty="Easy", platform="LeetCode",
+            learning_goal="G1", topic="Arrays",
+        )
+        p2 = make_problem(
+            title="3Sum", difficulty="Medium", platform="LeetCode",
+            learning_goal="G2", topic="Two Pointers",
+        )
+        seq = make_sequence("Blind 75", "DSA", [p1, p2])
+        entry = HistoryEntry(
+            action=ProgressionAction.MOVE_ON,
+            at="2026-11-28T10:00:00Z",
+            problem_id=p1.id,
+            self_evaluation=M.SelfEvaluation.SOLVED_INDEPENDENTLY.value,
+            difficulty="Easy",
+            topic="Arrays",
+            problem_title="Two Sum",
+        )
+        seq.history.append(entry)
+        restored = sequence_from_json(sequence_to_json(seq))
+        assert restored.history[-1].self_evaluation == "solved_independently"
+        assert restored.history[-1].difficulty == "Easy"
+        assert restored.history[-1].topic == "Arrays"
+        assert restored.history[-1].problem_title == "Two Sum"
+
+    def test_first_completed_at_and_lifecycle_state(self):
+        from problem_solving_sequence.progression import move_on
+
+        p1 = make_simple_problem("P1")
+        p2 = make_simple_problem("P2")
+        p3 = make_simple_problem("P3")
+        seq = make_sequence("S", "T", [p1, p2])
+
+        assert seq.lifecycle_state() == "active"
+        assert seq.first_completed_at is None
+
+        seq = move_on(seq)
+        assert seq.lifecycle_state() == "active"
+
+        seq = move_on(seq)
+        assert seq.status == "completed"
+        assert seq.lifecycle_state() == "completed"
+        assert seq.first_completed_at == seq.completion_at
+        first_at = seq.first_completed_at
+
+        # Simulate expansion by adding p3 while sequence returns to in_progress
+        seq.problems.append(p3)
+        seq.status = "in_progress"
+        seq.completion_at = None
+        seq.current_problem_id = p3.id
+        assert seq.lifecycle_state() == "expanded"
+
+        # Serialize round-trip preserves first_completed_at & expanded lifecycle
+        round_tripped = sequence_from_json(sequence_to_json(seq))
+        assert round_tripped.first_completed_at == first_at
+        assert round_tripped.lifecycle_state() == "expanded"
+
+        # Re-completing returns to completed while keeping original first_completed_at
+        done_again = move_on(round_tripped)
+        assert done_again.status == "completed"
+        assert done_again.lifecycle_state() == "completed"
+        assert done_again.first_completed_at == first_at
+
+    def test_derive_index_fields_uses_next_incomplete_problem(self):
+        from problem_solving_sequence.progression import move_on, set_current_problem
+
+        p1 = make_simple_problem("P1")
+        p2 = make_simple_problem("P2")
+        p3 = make_simple_problem("P3")
+        p4 = make_simple_problem("P4")
+        seq = make_sequence("S", "T", [p1, p2, p3, p4])
+
+        # Complete P1 -> current P2 -> NextProblem P3
+        seq = move_on(seq)
+        assert derive_index_fields(seq)["NextProblem"] == "P3"
+
+        # Jump to P4 while P2 & P3 remain incomplete -> NextProblem is P2 (first incomplete)
+        seq = set_current_problem(seq, p4.id)
+        d = derive_index_fields(seq)
+        assert d["CurrentProblem"] == "P4"
+        assert d["NextProblem"] == "P2"
+
+        # When only P4 remains incomplete and current is P4 -> NextProblem is ""
+        seq = move_on(seq)  # completes P4, moves current to P2
+        seq = move_on(seq)  # completes P2, moves current to P3
+        assert derive_index_fields(seq)["NextProblem"] == ""
+
+    def test_difficulty_rank_bucket_ordering_and_insert_index(self):
+        assert M.difficulty_rank("Easy") < M.difficulty_rank("Medium") < M.difficulty_rank("Hard")
+        assert M.difficulty_rank("Codeforces 1200") < M.difficulty_rank("Codeforces 1600")
+        assert M.difficulty_bucket("Easy / 900") == "Easy"
+        assert M.difficulty_bucket("Medium-Hard") == "Hard"
+        assert M.difficulty_bucket("1400") == "Medium"
+        assert M.difficulty_bucket("2100") == "Hard"
+
+        p_easy = make_problem(title="E1", difficulty="Easy", platform="LeetCode", learning_goal="G1")
+        p_med = make_problem(title="M1", difficulty="Medium", platform="LeetCode", learning_goal="G2")
+        p_hard = make_problem(title="H1", difficulty="Hard", platform="LeetCode", learning_goal="G3")
+        assert M.is_ordered_by_difficulty([p_easy, p_med, p_hard]) is True
+        assert M.is_ordered_by_difficulty([p_med, p_easy, p_hard]) is False
+        assert M.suggested_insert_index_for_difficulty([p_easy, p_hard], "Medium") == 1

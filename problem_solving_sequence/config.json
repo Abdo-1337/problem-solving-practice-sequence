@@ -1,0 +1,6 @@
+{
+  "target_deck_name": "",
+  "max_problems_per_sequence": 200,
+  "confirm_destructive_actions": true,
+  "debug_logging": false
+}

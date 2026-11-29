@@ -1,25 +1,40 @@
-"""Add-on config schema and defaults (Desktop-only). Phase 2 design, Phase 3 implementation."""
+"""Add-on configuration reader with safe pure-Python fallback defaults."""
 
 from __future__ import annotations
 
-# Phase 3 will register a config schema via mw.addonManager.setConfigAction
-# with these defaults:
-#
-# {
-#   "target_deck_name": "02.CS -- Computer Science::Problem Solving",
-#   "note_type_name":   "Problem Solving — Practice Sequence",
-#   "max_problems_per_sequence": 200,
-#   "confirm_destructive_actions": true,
-#   "auto_backup_on_migration": true,
-#   "refresh_card_after_progression": false
-# }
-#
-# Notes:
-# - `max_problems_per_sequence` is a documented safeguard, not a hardcoded
-#   sequence size. The total count is always derived from len(problems).
-# - `refresh_card_after_progression` controls whether the reviewer card
-#   refreshes its visible state immediately after a progression action.
-#   Default is false (the user answers the card normally; the new state
-#   appears next review). Setting it true uses webview.eval() to refresh
-#   the visible Problem N of M indicator without re-answering.
-# - No Android-specific config (v1 is Desktop-only).
+import json
+from pathlib import Path
+from typing import Any, Dict
+
+
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "target_deck_name": "",
+    "max_problems_per_sequence": 200,
+    "confirm_destructive_actions": True,
+    "debug_logging": False,
+}
+
+
+def get_config() -> Dict[str, Any]:
+    """Return merged user configuration from Anki AddonManager or local JSON defaults."""
+    merged = dict(DEFAULT_CONFIG)
+    cfg_path = Path(__file__).resolve().parent / "config.json"
+    if cfg_path.exists():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                merged.update(raw)
+        except Exception:
+            pass
+    try:
+        from aqt import mw
+        addon_mgr = getattr(mw, "addonManager", None)
+        get_cfg = getattr(addon_mgr, "getConfig", None)
+        if callable(get_cfg):
+            pkg = __package__ or "problem_solving_sequence"
+            user_cfg = get_cfg(pkg)
+            if isinstance(user_cfg, dict):
+                merged.update(user_cfg)
+    except Exception:
+        pass
+    return merged

@@ -105,6 +105,113 @@ class ProgressionAction(Enum):
     RESUME = "resume"  # manual, via editor only — not a reviewer button
 
 
+LIFECYCLE_DESCRIPTIONS: dict[str, Tuple[str, str]] = {
+    "not_started": ("Not started", "No problems practiced or completed yet."),
+    "active": ("Active", "In progress — keep working through remaining problems."),
+    "expanded": ("Expanded", "Previously completed, then reopened with newly added problems."),
+    "deferred": ("Deferred", "Has deferred problems waiting — use Resume in the editor when ready."),
+    "completed": ("Completed", "All current problems completed — add follow-ups anytime to expand."),
+}
+
+
+def lifecycle_explanation(state: str) -> Tuple[str, str]:
+    """Return (label, plain_explanation) for any lifecycle state."""
+    return LIFECYCLE_DESCRIPTIONS.get(
+        (state or "").strip().lower(),
+        ("Active", "Sequence is currently active."),
+    )
+
+
+class SelfEvaluation(Enum):
+    """Optional problem-solving overall outcome recorded during practice."""
+
+    SOLVED_INDEPENDENTLY = "solved_independently"
+    SOLVED_WITH_HINTS = "solved_with_hints"
+    STRUGGLED = "struggled"
+
+
+VALID_SELF_EVALUATIONS = {e.value for e in SelfEvaluation}
+
+
+class EvaluationCriterion(Enum):
+    """Stable identifiers for checkable self-evaluation criteria.
+
+    Keeping stable IDs decouples historical analytics from UI wording changes.
+    """
+
+    SOLVED_INDEPENDENTLY = "solved_independently"
+    EXPLAIN_APPROACH = "explain_approach"
+    TESTED_EDGE_CASES = "tested_edge_cases"
+    TIME_COMPLEXITY = "time_complexity"
+    SPACE_COMPLEXITY = "space_complexity"
+    PATTERN_RECOGNITION = "pattern_recognition"
+
+
+SELF_EVALUATION_CRITERIA: Tuple[Tuple[str, str], ...] = (
+    (EvaluationCriterion.SOLVED_INDEPENDENTLY.value, "I solved the problem independently."),
+    (EvaluationCriterion.EXPLAIN_APPROACH.value, "I can explain why my solution works."),
+    (EvaluationCriterion.TESTED_EDGE_CASES.value, "I tested important edge cases."),
+    (EvaluationCriterion.TIME_COMPLEXITY.value, "I understand the time complexity."),
+    (EvaluationCriterion.SPACE_COMPLEXITY.value, "I understand the space complexity."),
+    (
+        EvaluationCriterion.PATTERN_RECOGNITION.value,
+        "I can recognize when to apply this pattern to another problem.",
+    ),
+)
+
+VALID_EVALUATION_CRITERIA = {c.value for c in EvaluationCriterion}
+_CRITERION_ORDER = {cid: idx for idx, (cid, _) in enumerate(SELF_EVALUATION_CRITERIA)}
+
+
+def normalize_self_evaluation(value: Optional[str]) -> Optional[str]:
+    """Return canonical SelfEvaluation value string or None if empty/unset."""
+    if value is None:
+        return None
+    cleaned = str(value).strip().lower()
+    if not cleaned:
+        return None
+    if cleaned in VALID_SELF_EVALUATIONS:
+        return cleaned
+    raise ValueError(
+        f"unknown self_evaluation {value!r}; expected one of "
+        f"{sorted(VALID_SELF_EVALUATIONS)}"
+    )
+
+
+def normalize_evaluation_criteria(
+    values: Optional[Iterable[str]],
+    *,
+    strict: bool = True,
+) -> Tuple[str, ...]:
+    """Normalize and deduplicate checkable evaluation criterion IDs."""
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        items: Iterable[str] = [v for v in values.split(",") if v.strip()]
+    else:
+        items = values
+
+    seen: set[str] = set()
+    cleaned_list: List[str] = []
+    for raw in items:
+        if raw is None:
+            continue
+        cid = str(raw).strip().lower()
+        if not cid:
+            continue
+        if strict and cid not in VALID_EVALUATION_CRITERIA:
+            raise ValueError(
+                f"unknown evaluation criterion {raw!r}; expected one of "
+                f"{sorted(VALID_EVALUATION_CRITERIA)}"
+            )
+        if cid not in seen:
+            seen.add(cid)
+            cleaned_list.append(cid)
+
+    cleaned_list.sort(key=lambda c: (_CRITERION_ORDER.get(c, 999), c))
+    return tuple(cleaned_list)
+
+
 # ---------------------------------------------------------------------------
 # Dataclasses
 # ---------------------------------------------------------------------------
@@ -114,9 +221,14 @@ class HistoryEntry:
     """One entry in a Sequence's append-only history log."""
 
     action: ProgressionAction
-    at: str                       # ISO-8601 UTC
-    problem_id: str              # the problem the action was applied to
-    note: Optional[str] = None   # free-form, e.g. "duplicate-click suppressed"
+    at: str                                  # ISO-8601 UTC
+    problem_id: str                          # the problem the action was applied to
+    note: Optional[str] = None               # free-form, e.g. "duplicate-click suppressed"
+    self_evaluation: Optional[str] = None    # SelfEvaluation outcome value if recorded
+    evaluation_criteria: Tuple[str, ...] = ()  # Checked EvaluationCriterion IDs
+    difficulty: Optional[str] = None         # snapshot of problem difficulty at action time
+    topic: Optional[str] = None              # snapshot of problem/sequence topic
+    problem_title: Optional[str] = None      # snapshot of problem title at action time
 
 
 @dataclass
@@ -181,6 +293,7 @@ class Sequence:
     last_action_at: Optional[str] = None
     status: str = "in_progress"          # "in_progress" | "completed"
     completion_at: Optional[str] = None
+    first_completed_at: Optional[str] = None
     created_at: str = field(default_factory=now_iso)
     modified_at: str = field(default_factory=now_iso)
     history: List[HistoryEntry] = field(default_factory=list)
@@ -231,8 +344,53 @@ class Sequence:
             return None
         return self.problems[i + 1]
 
+    def next_incomplete_problem(self) -> Optional[Problem]:
+        """Return the next incomplete problem that `move_on()` will advance to."""
+        if self.status == "completed":
+            return None
+        try:
+            i = self.current_index()
+        except CurrentProblemMissingError:
+            return None
+        completed_set = set(self.completed_problem_ids)
+        for p in self.problems[i + 1:]:
+            if p.id not in completed_set:
+                return p
+        for p in self.problems[:i]:
+            if p.id not in completed_set:
+                return p
+        return None
+
     def is_completed(self) -> bool:
         return self.status == "completed"
+
+    def lifecycle_state(self) -> str:
+        """Return product-vision lifecycle state: 'active', 'completed', or 'expanded'.
+
+        - 'completed': all currently available problems are completed.
+        - 'expanded': was previously completed, then reopened by adding problems.
+        - 'active': in progress with never-completed history.
+        """
+        if self.status == "completed":
+            return "completed"
+        if self.first_completed_at is not None:
+            return "expanded"
+        return "active"
+
+    def detailed_lifecycle_state(self) -> str:
+        """Return detailed user-facing lifecycle state for UI clarity.
+
+        Possible values: 'completed', 'expanded', 'deferred', 'active', 'not_started'.
+        """
+        if self.status == "completed":
+            return "completed"
+        if self.first_completed_at is not None:
+            return "expanded"
+        if self.deferred_problem_ids:
+            return "deferred"
+        if self.completed_problem_ids or self.history or self.last_action is not None:
+            return "active"
+        return "not_started"
 
     def with_changes(self, **changes: Any) -> "Sequence":
         """Return a copy of this sequence with the given fields replaced.
@@ -496,6 +654,29 @@ def assert_invariants(seq: Sequence) -> None:
         raise InconsistentStateError(
             "a problem appears in both completed and deferred lists"
         )
+    # Status & completed-sequence invariants (aligned with validate_sequence)
+    if seq.status == "completed":
+        if seq.current_problem_id != seq.problems[-1].id:
+            raise InconsistentStateError(
+                f"status is 'completed' but current_problem_id "
+                f"{seq.current_problem_id!r} is not the last problem "
+                f"{seq.problems[-1].id!r}"
+            )
+        if len(completed_set) != len(seq.problems):
+            raise InconsistentStateError(
+                f"status is 'completed' but only {len(completed_set)} "
+                f"problems are in completed_problem_ids; expected "
+                f"{len(seq.problems)}"
+            )
+        if seq.completion_at is None:
+            raise InconsistentStateError(
+                "status is 'completed' but completion_at is None"
+            )
+    elif seq.status != "in_progress":
+        raise ValidationError(
+            "status", seq.status,
+            "status must be 'in_progress' or 'completed'",
+        )
     # History cap
     if len(seq.history) > HISTORY_CAP:
         raise InconsistentStateError(
@@ -601,12 +782,23 @@ def problem_from_dict(d: dict) -> Problem:
 
 
 def history_entry_to_dict(h: HistoryEntry) -> dict:
-    return {
+    d: dict[str, Any] = {
         "action": h.action.value,
         "at": h.at,
         "problem_id": h.problem_id,
         "note": h.note,
     }
+    if h.self_evaluation is not None:
+        d["self_evaluation"] = h.self_evaluation
+    if h.evaluation_criteria:
+        d["evaluation_criteria"] = list(h.evaluation_criteria)
+    if h.difficulty is not None:
+        d["difficulty"] = h.difficulty
+    if h.topic is not None:
+        d["topic"] = h.topic
+    if h.problem_title is not None:
+        d["problem_title"] = h.problem_title
+    return d
 
 
 def history_entry_from_dict(d: dict) -> HistoryEntry:
@@ -617,17 +809,33 @@ def history_entry_from_dict(d: dict) -> HistoryEntry:
             raw_json=None,
             parse_error=f"invalid history entry action: {e}",
         )
+    raw_eval = d.get("self_evaluation")
+    self_eval: Optional[str] = None
+    if isinstance(raw_eval, str) and raw_eval.strip():
+        cleaned_eval = raw_eval.strip().lower()
+        self_eval = cleaned_eval if cleaned_eval in VALID_SELF_EVALUATIONS else raw_eval.strip()
+    raw_criteria = d.get("evaluation_criteria")
+    criteria = (
+        normalize_evaluation_criteria(raw_criteria, strict=False)
+        if isinstance(raw_criteria, (list, tuple, set))
+        else ()
+    )
     return HistoryEntry(
         action=action,
         at=_required(d, "at"),
         problem_id=_required(d, "problem_id"),
         note=d.get("note"),
+        self_evaluation=self_eval,
+        evaluation_criteria=criteria,
+        difficulty=d.get("difficulty"),
+        topic=d.get("topic"),
+        problem_title=d.get("problem_title"),
     )
 
 
 def sequence_to_dict(seq: Sequence) -> dict:
     """Serialize a Sequence to a JSON-compatible dict."""
-    return {
+    d = {
         "schema_version": seq.schema_version,
         "id": seq.id,
         "title": seq.title,
@@ -644,6 +852,9 @@ def sequence_to_dict(seq: Sequence) -> dict:
         "modified_at": seq.modified_at,
         "history": [history_entry_to_dict(h) for h in seq.history],
     }
+    if seq.first_completed_at is not None:
+        d["first_completed_at"] = seq.first_completed_at
+    return d
 
 
 def sequence_from_dict(d: dict) -> Sequence:
@@ -685,6 +896,11 @@ def sequence_from_dict(d: dict) -> Sequence:
         last_action = (
             ProgressionAction(last_action_raw) if last_action_raw else None
         )
+        status_val = d.get("status", "in_progress")
+        completion_val = d.get("completion_at")
+        first_completed_val = d.get("first_completed_at")
+        if first_completed_val is None and status_val == "completed" and completion_val is not None:
+            first_completed_val = completion_val
         return Sequence(
             schema_version=d.get("schema_version", SCHEMA_VERSION),
             id=_required(d, "id"),
@@ -696,8 +912,9 @@ def sequence_from_dict(d: dict) -> Sequence:
             deferred_problem_ids=list(d.get("deferred_problem_ids", [])),
             last_action=last_action,
             last_action_at=d.get("last_action_at"),
-            status=d.get("status", "in_progress"),
-            completion_at=d.get("completion_at"),
+            status=status_val,
+            completion_at=completion_val,
+            first_completed_at=first_completed_val,
             created_at=d.get("created_at") or now_iso(),
             modified_at=d.get("modified_at") or now_iso(),
             history=[
@@ -768,7 +985,7 @@ def derive_index_fields(seq: Sequence) -> dict:
     except (CurrentProblemMissingError, KeyError):
         current = None
 
-    next_p: Optional[Problem] = seq.next_problem() if current else None
+    next_p: Optional[Problem] = seq.next_incomplete_problem() if current else None
 
     if current:
         return {
@@ -819,6 +1036,123 @@ def derive_index_fields(seq: Sequence) -> dict:
             "CurrentExpectedComplexity": "",
             "CurrentProblemTopic": "",
         }
+
+
+# ---------------------------------------------------------------------------
+# Difficulty ordering helpers (pure Python)
+# ---------------------------------------------------------------------------
+
+_NUMERIC_DIFFICULTY_RE: re.Pattern[str] = re.compile(r"\b(\d{3,4})\b")
+
+_DIFFICULTY_TIER_EXACT = {
+    "very easy": (1, 0.0),
+    "beginner": (1, 0.0),
+    "basic": (1, 0.0),
+    "easy": (1, 1.0),
+    "easy-medium": (2, 0.0),
+    "easy/medium": (2, 0.0),
+    "easy medium": (2, 0.0),
+    "medium-easy": (2, 0.0),
+    "medium/easy": (2, 0.0),
+    "intermediate": (3, 0.0),
+    "normal": (3, 0.0),
+    "medium": (3, 0.0),
+    "medium-hard": (4, 0.0),
+    "medium/hard": (4, 0.0),
+    "medium hard": (4, 0.0),
+    "hard": (5, 0.0),
+    "challenging": (5, 1.0),
+    "very hard": (5, 2.0),
+    "expert": (5, 3.0),
+}
+
+
+def difficulty_rank(difficulty: str) -> Tuple[int, float]:
+    """Return a sortable ``(tier, subscore)`` key ordering Easy -> Hard.
+
+    Supports standard text labels ('Easy', 'Easy/Medium', 'Medium',
+    'Medium/Hard', 'Hard') as well as numeric ratings (e.g., Codeforces
+    '800', '1400', '1900'). Unknown custom labels receive a neutral tier
+    so their relative order is preserved under stable sort.
+    """
+    text = (difficulty or "").strip().lower()
+    if text in _DIFFICULTY_TIER_EXACT:
+        return _DIFFICULTY_TIER_EXACT[text]
+
+    m = _NUMERIC_DIFFICULTY_RE.search(text)
+    if m:
+        rating = float(m.group(1))
+        if rating < 1200:
+            return (1, rating)
+        if rating < 1600:
+            return (3, rating)
+        return (5, rating)
+
+    if "easy" in text and "medium" in text:
+        return (2, 0.0)
+    if "medium" in text and "hard" in text:
+        return (4, 0.0)
+    if "easy" in text:
+        return (1, 1.0)
+    if "medium" in text:
+        return (3, 0.0)
+    if "hard" in text:
+        return (5, 0.0)
+    return (3, 0.5)
+
+
+def difficulty_bucket(difficulty: str) -> str:
+    """Normalize a difficulty label into 'Easy', 'Medium', 'Hard', or custom."""
+    text = (difficulty or "").strip()
+    if not text:
+        return "Custom"
+    low = text.lower()
+    if low in ("easy", "very easy", "beginner", "basic"):
+        return "Easy"
+    if low in ("medium", "intermediate", "normal", "easy/medium", "easy-medium", "easy medium"):
+        return "Medium" if "medium" in low or "intermediate" in low or "normal" in low else "Easy"
+    if low in ("hard", "very hard", "challenging", "expert", "medium/hard", "medium-hard", "medium hard"):
+        return "Hard"
+    m = _NUMERIC_DIFFICULTY_RE.search(low)
+    if m:
+        rating = int(m.group(1))
+        if rating < 1200:
+            return "Easy"
+        if rating < 1600:
+            return "Medium"
+        return "Hard"
+    if "easy" in low:
+        return "Easy"
+    if "hard" in low:
+        return "Hard"
+    if "medium" in low:
+        return "Medium"
+    return text
+
+
+def is_ordered_by_difficulty(problems: Iterable[Problem]) -> bool:
+    """Return True if *problems* are in non-decreasing Easy -> Hard order."""
+    ranks = [difficulty_rank(p.difficulty) for p in problems]
+    return all(ranks[i] <= ranks[i + 1] for i in range(len(ranks) - 1))
+
+
+def suggested_insert_index_for_difficulty(
+    problems: Iterable[Problem],
+    difficulty: str,
+) -> int:
+    """Return the index where a problem with *difficulty* fits Easy -> Hard.
+
+    Inserts after existing problems whose difficulty rank is <= the new
+    problem's rank so equal-difficulty problems keep FIFO order.
+    """
+    new_rank = difficulty_rank(difficulty)
+    problems_list = list(problems)
+    insert_at = len(problems_list)
+    for i, existing in enumerate(problems_list):
+        if difficulty_rank(existing.difficulty) > new_rank:
+            insert_at = i
+            break
+    return insert_at
 
 
 # ---------------------------------------------------------------------------

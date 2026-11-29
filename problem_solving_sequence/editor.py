@@ -16,17 +16,51 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, List, Optional, Tuple
 
 from .models import (
+    HistoryEntry,
     MAX_PROBLEMS_PER_SEQUENCE,
+    MAX_TITLE_LEN,
+    MAX_TOPIC_LEN,
     Problem,
+    ProblemSolvingError,
+    ProgressionAction,
     Sequence,
     ValidationError,
+    difficulty_rank,
     make_problem,
     make_sequence,
     new_uuid,
     now_iso,
+    suggested_insert_index_for_difficulty,
     validate_problem,
     validate_sequence,
 )
+
+
+def _reopen_changes_if_completed(seq: Sequence) -> dict:
+    """Return field changes reopening a completed sequence while keeping first_completed_at."""
+    if seq.status != "completed":
+        return {}
+    return {
+        "status": "in_progress",
+        "completion_at": None,
+        "first_completed_at": seq.first_completed_at or seq.completion_at,
+    }
+
+
+def _editable_problem_fields(p: Problem) -> tuple:
+    """Normalized tuple of editable Problem fields for change detection."""
+    return (
+        p.title.strip(),
+        p.difficulty.strip(),
+        p.platform.strip(),
+        (p.url or "").strip(),
+        p.learning_goal.strip(),
+        (p.topic or "").strip() or None,
+        (p.hints or "").strip() or None,
+        (p.notes or "").strip() or None,
+        (p.expected_complexity or "").strip() or None,
+        (p.personal_notes or "").strip() or None,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -121,12 +155,166 @@ class EditorState:
             learning_goal="",
         )
         new_problems = list(self.sequence.problems) + [new_problem]
-        new_seq = self.sequence.with_changes(problems=new_problems)
+        changes: dict = {"problems": new_problems}
+        if self.sequence.status == "completed":
+            changes.update(_reopen_changes_if_completed(self.sequence))
+            changes["current_problem_id"] = new_problem.id
+        new_seq = self.sequence.with_changes(**changes)
+        return self._push_undo().with_changes(sequence=new_seq, dirty=True)
+
+    def insert_problem_by_difficulty(
+        self,
+        problem: Optional[Problem] = None,
+    ) -> "EditorState":
+        """Insert *problem* at the Easy -> Hard position suggested by its difficulty."""
+        if self.at_max_problems():
+            raise ValidationError(
+                "problems", len(self.sequence.problems),
+                f"sequence is at the maximum of {MAX_PROBLEMS_PER_SEQUENCE} "
+                f"problems; cannot add more",
+            )
+        new_problem = problem or make_problem(
+            title="",
+            difficulty="Medium",
+            platform="Custom",
+            learning_goal="",
+        )
+        insert_idx = suggested_insert_index_for_difficulty(
+            self.sequence.problems, new_problem.difficulty
+        )
+        new_problems = (
+            list(self.sequence.problems[:insert_idx])
+            + [new_problem]
+            + list(self.sequence.problems[insert_idx:])
+        )
+        changes: dict = {"problems": new_problems}
+        if self.sequence.status == "completed":
+            changes.update(_reopen_changes_if_completed(self.sequence))
+            changes["current_problem_id"] = new_problem.id
+        new_seq = self.sequence.with_changes(**changes)
+        return self._push_undo().with_changes(sequence=new_seq, dirty=True)
+
+    def sort_by_difficulty(self) -> "EditorState":
+        """Stably sort problems Easy -> Hard while preserving IDs and progress."""
+        new_problems = sorted(
+            self.sequence.problems,
+            key=lambda p: difficulty_rank(p.difficulty),
+        )
+        if [p.id for p in new_problems] == [p.id for p in self.sequence.problems]:
+            return self
+        changes: dict = {"problems": new_problems}
+        if (
+            self.sequence.status == "completed"
+            and new_problems
+            and self.sequence.current_problem_id != new_problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
+        return self._push_undo().with_changes(sequence=new_seq, dirty=True)
+
+    def resume_problem(self, problem_id: str) -> "EditorState":
+        """Set *problem_id* as current and clear it from deferred_problem_ids."""
+        idx = self.find_problem_index(problem_id)
+        if idx is None:
+            raise ValidationError(
+                "current_problem_id", problem_id,
+                f"problem id {problem_id!r} not in sequence",
+            )
+        prob = self.sequence.problems[idx]
+        new_deferred = [
+            pid for pid in self.sequence.deferred_problem_ids if pid != problem_id
+        ]
+        entry = HistoryEntry(
+            action=ProgressionAction.RESUME,
+            at=now_iso(),
+            problem_id=problem_id,
+            note="editor resume/focus",
+            difficulty=prob.difficulty,
+            topic=prob.topic or self.sequence.topic,
+            problem_title=prob.title,
+        )
+        changes: dict = {
+            "current_problem_id": problem_id,
+            "deferred_problem_ids": new_deferred,
+            "last_action": ProgressionAction.RESUME,
+            "last_action_at": entry.at,
+            "history": (list(self.sequence.history) + [entry])[-50:],
+        }
+        if (
+            self.sequence.status == "completed"
+            and problem_id != self.sequence.problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def with_changes(self, **changes) -> "EditorState":
         """Internal: return a copy with the given fields replaced."""
         return replace(self, **changes)
+
+    def sync_edits(
+        self,
+        *,
+        title: Optional[str] = None,
+        topic: Optional[str] = None,
+        problems: Optional[List[Problem]] = None,
+    ) -> "EditorState":
+        """Atomically sync uncommitted metadata and/or row edits as one undo step.
+
+        Returns `self` unchanged if no fields actually changed, avoiding
+        spurious undo entries and unnecessary `modified_at` updates.
+        """
+        seq = self.sequence
+        seq_changes: dict = {}
+
+        if title is not None and title != seq.title:
+            seq_changes["title"] = title
+        if topic is not None and topic != seq.topic:
+            seq_changes["topic"] = topic
+
+        if problems is not None:
+            by_id = {p.id: p for p in seq.problems}
+            updated_problems: List[Problem] = []
+            problems_changed = len(problems) != len(seq.problems)
+            now = now_iso()
+
+            for i, incoming in enumerate(problems):
+                existing = by_id.get(incoming.id)
+                if existing is None:
+                    updated_problems.append(incoming)
+                    problems_changed = True
+                    continue
+                if i >= len(seq.problems) or seq.problems[i].id != incoming.id:
+                    problems_changed = True
+                if _editable_problem_fields(incoming) != _editable_problem_fields(existing):
+                    updated_problems.append(
+                        replace(
+                            existing,
+                            title=incoming.title,
+                            difficulty=incoming.difficulty,
+                            platform=incoming.platform,
+                            url=incoming.url,
+                            learning_goal=incoming.learning_goal,
+                            topic=incoming.topic,
+                            hints=incoming.hints,
+                            notes=incoming.notes,
+                            expected_complexity=incoming.expected_complexity,
+                            personal_notes=incoming.personal_notes,
+                            modified_at=now,
+                        )
+                    )
+                    problems_changed = True
+                else:
+                    updated_problems.append(existing)
+
+            if problems_changed:
+                seq_changes["problems"] = updated_problems
+
+        if not seq_changes:
+            return self
+
+        new_seq = seq.with_changes(**seq_changes)
+        return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def update_problem(self, problem_id: str, **field_changes) -> "EditorState":
         """Update one or more fields on a problem identified by id.
@@ -168,6 +356,9 @@ class EditorState:
         # to signal the caller must pick a replacement.
         if self.sequence.current_problem_id == problem_id:
             new_seq = replace(new_seq, current_problem_id=None)
+        if not new_problems and new_seq.status == "completed":
+            reopen = _reopen_changes_if_completed(new_seq)
+            new_seq = replace(new_seq, **reopen)
         # Also remove from completed / deferred lists if present
         new_completed = [
             pid for pid in new_seq.completed_problem_ids if pid != problem_id
@@ -193,7 +384,13 @@ class EditorState:
         new_problems[idx - 1], new_problems[idx] = (
             new_problems[idx], new_problems[idx - 1]
         )
-        new_seq = self.sequence.with_changes(problems=new_problems)
+        changes: dict = {"problems": new_problems}
+        if (
+            self.sequence.status == "completed"
+            and self.sequence.current_problem_id != new_problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def move_problem_down(self, problem_id: str) -> "EditorState":
@@ -207,7 +404,13 @@ class EditorState:
         new_problems[idx + 1], new_problems[idx] = (
             new_problems[idx], new_problems[idx + 1]
         )
-        new_seq = self.sequence.with_changes(problems=new_problems)
+        changes: dict = {"problems": new_problems}
+        if (
+            self.sequence.status == "completed"
+            and self.sequence.current_problem_id != new_problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def reorder(self, new_order: List[str]) -> "EditorState":
@@ -231,7 +434,14 @@ class EditorState:
             )
         id_to_problem = {p.id: p for p in self.sequence.problems}
         new_problems = [id_to_problem[pid] for pid in new_order]
-        new_seq = self.sequence.with_changes(problems=new_problems)
+        changes: dict = {"problems": new_problems}
+        if (
+            self.sequence.status == "completed"
+            and new_problems
+            and self.sequence.current_problem_id != new_problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def duplicate_problem(self, problem_id: str) -> "EditorState":
@@ -239,6 +449,12 @@ class EditorState:
         after the original. A fresh UUID is generated. The duplicate's
         title is set to `f"{original_title} (copy)"`.
         """
+        if self.at_max_problems():
+            raise ValidationError(
+                "problems", len(self.sequence.problems),
+                f"sequence is at the maximum of {MAX_PROBLEMS_PER_SEQUENCE} "
+                f"problems; cannot duplicate",
+            )
         idx = self.find_problem_index(problem_id)
         if idx is None:
             raise KeyError(f"problem id {problem_id!r} not in sequence")
@@ -255,7 +471,11 @@ class EditorState:
             + [duplicate]
             + list(self.sequence.problems[idx + 1:])
         )
-        new_seq = self.sequence.with_changes(problems=new_problems)
+        changes: dict = {"problems": new_problems}
+        if self.sequence.status == "completed":
+            changes.update(_reopen_changes_if_completed(self.sequence))
+            changes["current_problem_id"] = duplicate.id
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def set_current_problem(self, problem_id: str) -> "EditorState":
@@ -265,16 +485,22 @@ class EditorState:
                 "current_problem_id", problem_id,
                 f"problem id {problem_id!r} not in sequence",
             )
-        new_seq = self.sequence.with_changes(current_problem_id=problem_id)
+        changes: dict = {"current_problem_id": problem_id}
+        if (
+            self.sequence.status == "completed"
+            and problem_id != self.sequence.problems[-1].id
+        ):
+            changes.update(_reopen_changes_if_completed(self.sequence))
+        new_seq = self.sequence.with_changes(**changes)
         return self._push_undo().with_changes(sequence=new_seq, dirty=True)
 
     def update_metadata(self, *, title: Optional[str] = None,
                        topic: Optional[str] = None) -> "EditorState":
         """Update sequence-level metadata (title, topic)."""
         changes = {}
-        if title is not None:
+        if title is not None and title != self.sequence.title:
             changes["title"] = title
-        if topic is not None:
+        if topic is not None and topic != self.sequence.topic:
             changes["topic"] = topic
         if not changes:
             return self
@@ -317,8 +543,16 @@ class EditorState:
         # Sequence-level
         if not self.sequence.title.strip():
             errors.append("Sequence title must not be empty.")
+        elif len(self.sequence.title) > MAX_TITLE_LEN:
+            errors.append(
+                f"Sequence title exceeds max length {MAX_TITLE_LEN}."
+            )
         if not self.sequence.topic.strip():
             errors.append("Sequence topic must not be empty.")
+        elif len(self.sequence.topic) > MAX_TOPIC_LEN:
+            errors.append(
+                f"Sequence topic exceeds max length {MAX_TOPIC_LEN}."
+            )
         if len(self.sequence.problems) == 0:
             errors.append("Sequence must contain at least one problem.")
             return (False, errors)
@@ -350,6 +584,12 @@ class EditorState:
                 "Current problem is no longer in the sequence; pick a "
                 "replacement before saving."
             )
+
+        if not errors:
+            try:
+                validate_sequence(self.sequence)
+            except ProblemSolvingError as e:
+                errors.append(str(e))
 
         return (len(errors) == 0, errors)
 
@@ -391,13 +631,18 @@ def editor_state_from_sequence(seq: Sequence) -> EditorState:
 # Qt-coupled UI (lazy imports; not loaded during unit tests)
 # ---------------------------------------------------------------------------
 
-def open_editor_dialog(sequence: Optional[Sequence] = None, parent=None) -> Optional[Sequence]:
+def open_editor_dialog(
+    sequence: Optional[Sequence] = None,
+    parent=None,
+    on_save: Optional[Callable[[Sequence], None]] = None,
+) -> Optional[Sequence]:
     """Open the Sequence Editor QDialog on the given sequence.
 
     Returns the saved Sequence if the user clicked Save, or None if they
     cancelled. The caller (Tools menu action or note-editor button) is
     responsible for persisting the result via `storage.save_sequence(note, seq)`
-    and `mw.col.update_note(note)`.
+    and `mw.col.update_note(note)` (or passing `on_save` so failed
+    persistence keeps the dialog open).
 
     This function requires aqt + PyQt6. It is exercised by the Qt
     integration tests in tests/test_editor_qt.py (marked
@@ -414,4 +659,4 @@ def open_editor_dialog(sequence: Optional[Sequence] = None, parent=None) -> Opti
 
     # Delegate to the real Qt dialog implementation.
     from .ui.sequence_editor_dialog import open_editor_dialog as _open
-    return _open(sequence=sequence, parent=parent or mw)
+    return _open(sequence=sequence, parent=parent or mw, on_save=on_save)

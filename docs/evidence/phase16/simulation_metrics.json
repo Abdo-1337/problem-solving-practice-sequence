@@ -1,0 +1,95 @@
+{
+  "seed": 20261129,
+  "simulated_start_date": "2026-06-02",
+  "simulated_end_date": "2026-11-28",
+  "simulated_days": 180,
+  "simulation_wall_seconds": 4.444,
+  "user_count": 6,
+  "totals": {
+    "sequences": 595,
+    "problems": 15051,
+    "completed_problems": 14990,
+    "events": 58430
+  },
+  "users": {
+    "UserA": {
+      "sequences": 110,
+      "problems": 2640,
+      "completed_problems": 2640,
+      "events": 9162,
+      "xp_total": 129760,
+      "level_number": 22,
+      "level_title": "Fellow XI",
+      "quests_completed": 99,
+      "achievements_unlocked": 20,
+      "active_days": 164,
+      "longest_streak": 10
+    },
+    "UserB": {
+      "sequences": 90,
+      "problems": 1988,
+      "completed_problems": 1965,
+      "events": 7421,
+      "xp_total": 65440,
+      "level_number": 16,
+      "level_title": "Fellow V",
+      "quests_completed": 0,
+      "achievements_unlocked": 20,
+      "active_days": 45,
+      "longest_streak": 5
+    },
+    "UserC": {
+      "sequences": 175,
+      "problems": 5324,
+      "completed_problems": 5300,
+      "events": 22261,
+      "xp_total": 224480,
+      "level_number": 32,
+      "level_title": "Fellow XXI",
+      "quests_completed": 67,
+      "achievements_unlocked": 20,
+      "active_days": 120,
+      "longest_streak": 2
+    },
+    "UserD": {
+      "sequences": 85,
+      "problems": 2114,
+      "completed_problems": 2100,
+      "events": 8560,
+      "xp_total": 90130,
+      "level_number": 18,
+      "level_title": "Fellow VII",
+      "quests_completed": 74,
+      "achievements_unlocked": 20,
+      "active_days": 135,
+      "longest_streak": 3
+    },
+    "UserE": {
+      "sequences": 70,
+      "problems": 1542,
+      "completed_problems": 1542,
+      "events": 5743,
+      "xp_total": 64490,
+      "level_number": 16,
+      "level_title": "Fellow V",
+      "quests_completed": 58,
+      "achievements_unlocked": 20,
+      "active_days": 90,
+      "longest_streak": 1
+    },
+    "UserF": {
+      "sequences": 65,
+      "problems": 1443,
+      "completed_problems": 1443,
+      "events": 5283,
+      "xp_total": 62000,
+      "level_number": 15,
+      "level_title": "Fellow IV",
+      "quests_completed": 63,
+      "achievements_unlocked": 20,
+      "active_days": 108,
+      "longest_streak": 2
+    }
+  },
+  "all_oracle_invariants_passed": true
+}

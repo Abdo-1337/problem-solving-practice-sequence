@@ -1,0 +1,30 @@
+name: Package Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify-ankiaddon:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build .ankiaddon package cleanly
+        run: bash scripts/package_addon.sh
+      - name: Verify package manifest, root layout, zero leaks, and AST parity
+        run: python3 scripts/verify_ankiaddon.py dist/problem_solving_sequence.ankiaddon
+      - name: Upload built .ankiaddon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: problem_solving_sequence-ankiaddon
+          path: dist/problem_solving_sequence.ankiaddon
+          if-no-files-found: error

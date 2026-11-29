@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a defect in Problem Solving — Practice Sequence
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please verify **Anki Desktop 24.06+** and check **Tools → Problem Solving → Show / Repair Diagnostics & About** first. Never upload confidential `.colpkg` collections or credentials.
+  - type: input
+    id: addon_version
+    attributes:
+      label: Add-on Version
+      placeholder: e.g. 0.9.0rc4
+    validations:
+      required: true
+  - type: input
+    id: anki_version
+    attributes:
+      label: Anki Version & Platform
+      placeholder: e.g. Anki 26.05 Qt6 (Linux / macOS / Windows) or AnkiDroid / AnkiMobile / AnkiWeb
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: 1. Open Tools → Problem Solving...\n2. Click...\n3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized Diagnostic Log / Error Traceback (optional)
+      render: text

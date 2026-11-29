@@ -16,10 +16,13 @@ sys.path.insert(0, str(ROOT))
 
 from problem_solving_sequence import models as M
 from problem_solving_sequence import progression as P
+from problem_solving_sequence import reviewer as R
+from problem_solving_sequence import storage as S
 from problem_solving_sequence.models import (
     CurrentProblemMissingError,
     HISTORY_CAP,
     HistoryEntry,
+    InconsistentStateError,
     Problem,
     ProgressionAction,
     Sequence,
@@ -362,3 +365,260 @@ class TestEdgeCases:
         assert seq.is_completed()
         seq = P.repeat(seq)
         assert seq.current_problem_id == seq.problems[-1].id
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.1 — Progression data integrity regression tests
+# ---------------------------------------------------------------------------
+
+def _make_note_dict() -> dict:
+    return {name: "" for name in S.ALL_FIELD_NAMES}
+
+
+class TestPhase61Integrity:
+
+    def test_mark_for_later_then_move_on_clears_deferred_and_saves(self):
+        """Completing a deferred problem removes it from deferred_problem_ids."""
+        seq = make_simple_sequence(3)
+        p1_id = seq.problems[0].id
+        note = _make_note_dict()
+
+        seq = P.mark_for_later(seq)
+        assert p1_id in seq.deferred_problem_ids
+        S.save_sequence(note, seq)
+
+        seq = P.move_on(seq)
+        assert p1_id in seq.completed_problem_ids
+        assert p1_id not in seq.deferred_problem_ids
+        assert seq.current_problem_id == seq.problems[1].id
+        assert_invariants(seq)
+        S.save_sequence(note, seq)
+
+        reloaded = S.load_sequence(note)
+        assert p1_id in reloaded.completed_problem_ids
+        assert p1_id not in reloaded.deferred_problem_ids
+
+    def test_deferred_final_problem_move_on_completes_cleanly_and_saves(self):
+        """Deferring the final problem then moving on completes with no overlap."""
+        seq = make_simple_sequence(3)
+        p3_id = seq.problems[2].id
+        note = _make_note_dict()
+
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        seq = P.mark_for_later(seq)
+        assert p3_id in seq.deferred_problem_ids
+        S.save_sequence(note, seq)
+
+        seq = P.move_on(seq)
+        assert seq.status == "completed"
+        assert seq.completion_at is not None
+        assert p3_id in seq.completed_problem_ids
+        assert p3_id not in seq.deferred_problem_ids
+        assert seq.deferred_problem_ids == []
+        assert_invariants(seq)
+        S.save_sequence(note, seq)
+
+    def test_mark_for_later_on_completed_sequence_raises_without_mutation(self):
+        """Cannot mark a completed sequence for later; state stays valid."""
+        seq = make_simple_sequence(2)
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+        original_deferred = list(seq.deferred_problem_ids)
+        original_history_len = len(seq.history)
+
+        with pytest.raises(InconsistentStateError, match="already completed"):
+            P.mark_for_later(seq)
+
+        assert seq.deferred_problem_ids == original_deferred
+        assert len(seq.history) == original_history_len
+        note = _make_note_dict()
+        S.save_sequence(note, seq)
+
+    def test_reviewer_dispatch_handles_mark_for_later_on_completed_safely(self):
+        """Reviewer dispatch_action catches InconsistentStateError cleanly."""
+        seq = make_simple_sequence(2)
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+
+        result = R.dispatch_action(seq, "mark_for_later", now_ms=1000000)
+        assert not result.success
+        assert result.new_sequence is None
+        assert result.error is not None
+        assert "already completed" in result.error
+
+    def test_mark_for_later_on_already_completed_problem_raises(self):
+        """Moving back to an already-completed problem cannot defer it."""
+        seq = make_simple_sequence(3)
+        p1_id = seq.problems[0].id
+        seq = P.move_on(seq)  # P1 completed, now at P2
+        seq = P.set_current_problem(seq, p1_id)
+        assert seq.status == "in_progress"
+        assert p1_id in seq.completed_problem_ids
+
+        with pytest.raises(InconsistentStateError, match="already completed"):
+            P.mark_for_later(seq)
+
+        assert p1_id not in seq.deferred_problem_ids
+        note = _make_note_dict()
+        S.save_sequence(note, seq)
+
+    def test_progression_after_completion_preserves_completion_at_and_saves(self):
+        """repeat() and move_on() after completion keep state valid and saveable."""
+        seq = make_simple_sequence(2)
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+        original_completion_at = seq.completion_at
+        assert original_completion_at is not None
+
+        seq_repeat = P.repeat(seq)
+        assert seq_repeat.status == "completed"
+        assert seq_repeat.completion_at == original_completion_at
+        assert seq_repeat.current_problem_id == seq.problems[-1].id
+        S.save_sequence(_make_note_dict(), seq_repeat)
+
+        seq_move = P.move_on(seq_repeat)
+        assert seq_move.status == "completed"
+        assert seq_move.completion_at == original_completion_at
+        assert seq_move.current_problem_id == seq.problems[-1].id
+        S.save_sequence(_make_note_dict(), seq_move)
+
+    def test_set_current_problem_backward_from_completed_reopens_sequence(self):
+        """Moving current backward from completed resets status and clears completion_at."""
+        seq = make_simple_sequence(3)
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.is_completed()
+        assert seq.completion_at is not None
+
+        reopened = P.set_current_problem(seq, seq.problems[0].id)
+        assert reopened.status == "in_progress"
+        assert reopened.completion_at is None
+        assert reopened.current_problem_id == seq.problems[0].id
+        assert_invariants(reopened)
+        S.save_sequence(_make_note_dict(), reopened)
+
+        # Setting back to last problem on a completed sequence stays completed
+        still_done = P.set_current_problem(seq, seq.problems[-1].id)
+        assert still_done.status == "completed"
+        assert still_done.completion_at == seq.completion_at
+        S.save_sequence(_make_note_dict(), still_done)
+
+    def test_nonlinear_jump_to_last_does_not_complete_with_skipped_problems(self):
+        """5 problems: P1 completed, jump to P5, Move on -> must NOT complete."""
+        seq = make_simple_sequence(5)
+        p1, p2, p3, p4, p5 = [p.id for p in seq.problems]
+        note = _make_note_dict()
+
+        # Complete P1
+        seq = P.move_on(seq)
+        assert seq.completed_problem_ids == [p1]
+        assert seq.current_problem_id == p2
+
+        # Jump directly to P5 and click Move on
+        seq = P.set_current_problem(seq, p5)
+        seq = P.move_on(seq)
+
+        # P5 is completed, P2/P3/P4 remain incomplete, sequence stays in_progress
+        assert seq.status == "in_progress"
+        assert seq.completion_at is None
+        assert set(seq.completed_problem_ids) == {p1, p5}
+        for skipped in (p2, p3, p4):
+            assert skipped not in seq.completed_problem_ids
+        assert seq.current_problem_id == p2
+        assert_invariants(seq)
+        S.save_sequence(note, seq)
+
+        # Finish remaining problems P2 -> P3 -> P4 -> sequence completes validly
+        seq = P.move_on(seq)  # completes P2 -> moves to P3
+        assert seq.current_problem_id == p3
+        assert seq.status == "in_progress"
+        S.save_sequence(note, seq)
+
+        seq = P.move_on(seq)  # completes P3 -> moves to P4
+        assert seq.current_problem_id == p4
+        assert seq.status == "in_progress"
+        S.save_sequence(note, seq)
+
+        seq = P.move_on(seq)  # completes P4 -> all 5 completed!
+        assert seq.status == "completed"
+        assert seq.completion_at is not None
+        assert seq.current_problem_id == p5
+        assert set(seq.completed_problem_ids) == {p1, p2, p3, p4, p5}
+        assert_invariants(seq)
+        S.save_sequence(note, seq)
+
+
+class TestProgressionSelfEvaluationAndExpansion:
+
+    def test_history_records_problem_metadata_and_self_evaluation(self):
+        p1 = make_problem(
+            title="Two Sum",
+            difficulty="Easy",
+            platform="LeetCode",
+            learning_goal="Hash map",
+            topic="Hashing",
+        )
+        p2 = make_problem(
+            title="3Sum",
+            difficulty="Medium",
+            platform="LeetCode",
+            learning_goal="Two pointers",
+            topic="Arrays",
+        )
+        seq = make_sequence("Curated", "DSA", [p1, p2])
+
+        seq = P.repeat(seq, self_evaluation="struggled")
+        assert seq.history[-1].action == ProgressionAction.REPEAT
+        assert seq.history[-1].self_evaluation == "struggled"
+        assert seq.history[-1].difficulty == "Easy"
+        assert seq.history[-1].topic == "Hashing"
+        assert seq.history[-1].problem_title == "Two Sum"
+
+        seq = P.move_on(seq, self_evaluation="solved_independently")
+        assert seq.current_problem_id == p2.id
+        assert seq.history[-1].action == ProgressionAction.MOVE_ON
+        assert seq.history[-1].problem_id == p1.id
+        assert seq.history[-1].self_evaluation == "solved_independently"
+        assert seq.history[-1].difficulty == "Easy"
+
+        seq = P.mark_for_later(seq, self_evaluation="solved_with_hints")
+        assert seq.history[-1].action == ProgressionAction.MARK_FOR_LATER
+        assert seq.history[-1].self_evaluation == "solved_with_hints"
+        assert seq.history[-1].problem_id == p2.id
+        assert seq.history[-1].topic == "Arrays"
+
+    def test_completing_expanded_sequence_preserves_first_completed_at(self):
+        p1 = make_problem(title="P1", difficulty="Easy", platform="LeetCode", learning_goal="G1")
+        p2 = make_problem(title="P2", difficulty="Medium", platform="LeetCode", learning_goal="G2")
+        p3 = make_problem(title="P3", difficulty="Hard", platform="LeetCode", learning_goal="G3")
+        seq = make_sequence("Expandable", "Graphs", [p1, p2])
+
+        seq = P.move_on(seq)
+        seq = P.move_on(seq)
+        assert seq.status == "completed"
+        first_done = seq.first_completed_at
+        assert first_done is not None
+        assert first_done == seq.completion_at
+
+        # Expand manually & save/recomplete
+        seq.problems.append(p3)
+        seq.status = "in_progress"
+        seq.completion_at = None
+        seq.current_problem_id = p3.id
+        assert seq.lifecycle_state() == "expanded"
+
+        seq = P.move_on(seq)
+        assert seq.status == "completed"
+        assert seq.first_completed_at == first_done
+        assert seq.completed_problem_ids == [p1.id, p2.id, p3.id]
+
+    def test_invalid_self_evaluation_raises_before_mutation(self):
+        seq = make_simple_sequence(2)
+        with pytest.raises(ValueError, match="unknown self_evaluation"):
+            P.move_on(seq, self_evaluation="bogus")
+        assert seq.completed_problem_ids == []
