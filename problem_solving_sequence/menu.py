@@ -20,8 +20,20 @@ currently-edited note.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
+from .deck_organization import (
+    DeckOption,
+    DeckResolutionError,
+    apply_tags_to_note,
+    create_subdeck,
+    generate_organization_tags,
+    get_note_deck,
+    list_regular_decks,
+    move_note_to_deck,
+    resolve_default_new_sequence_deck,
+    validate_destination_deck,
+)
 from .models import (
     Sequence,
     sequence_from_json,
@@ -29,6 +41,7 @@ from .models import (
 )
 from .notetype import NOTE_TYPE_NAME, get_notes_of_type
 from .practice_log import record_editor_lifecycle_events
+from .settings import get_last_selected_deck_id, set_last_selected_deck_id
 from .storage import SEQUENCE_STATE_FIELD, load_sequence, save_sequence
 from .undo import (
     peek_latest_snapshot,
@@ -37,10 +50,6 @@ from .undo import (
     remove_entry,
     sha256_text,
 )
-
-
-class DeckResolutionError(RuntimeError):
-    """Raised when no valid target deck can be safely resolved."""
 
 
 @dataclass(frozen=True)
@@ -613,6 +622,177 @@ def menu_action_specs() -> list:
 # Anki-coupled handlers (require mw)
 # ---------------------------------------------------------------------------
 
+def _make_subdeck_creator(
+    col: Any,
+) -> Callable[[str], Tuple[int, str, List[Tuple[int, str]], bool]]:
+    """Return a dialog callback that creates a subdeck and refreshes deck options."""
+    def _create(raw_name: str) -> Tuple[int, str, List[Tuple[int, str]], bool]:
+        opt, created = create_subdeck(col, raw_name)
+        options = [(d.deck_id, d.name) for d in list_regular_decks(col)]
+        if not any(did == opt.deck_id for did, _ in options):
+            options.append((opt.deck_id, opt.name))
+        return opt.deck_id, opt.name, options, created
+
+    return _create
+
+
+def persist_new_sequence_note(
+    col: Any,
+    seq: Sequence,
+    *,
+    deck_id: Optional[int] = None,
+    tags: Optional[List[str]] = None,
+    configured_target_deck_name: Optional[str] = None,
+) -> Tuple[Any, int]:
+    """Create and persist a new Sequence note in *deck_id* (or resolved default)."""
+    if deck_id is not None:
+        dest_opt = validate_destination_deck(col, deck_id)
+    else:
+        dest_opt = resolve_default_new_sequence_deck(
+            col,
+            last_selected_deck_id=get_last_selected_deck_id(),
+            configured_target_deck_name=configured_target_deck_name,
+        )
+
+    models_mgr = getattr(col, "models", None)
+    notetype = models_mgr.by_name(NOTE_TYPE_NAME) if models_mgr is not None else None
+    if notetype is None:
+        raise RuntimeError(f"Note type {NOTE_TYPE_NAME!r} not found")
+
+    note = col.new_note(notetype)
+    save_sequence(note, seq)
+    org_tags = (
+        list(tags)
+        if tags is not None
+        else generate_organization_tags(seq, deck_name=dest_opt.name)
+    )
+    if org_tags:
+        apply_tags_to_note(note, org_tags, preserve_existing=True)
+
+    col.add_note(note, dest_opt.deck_id)
+    set_last_selected_deck_id(dest_opt.deck_id)
+
+    evs = record_editor_lifecycle_events(None, seq)
+    try:
+        from .sync_store import has_collection_sync_api, record_events_to_collection
+        if evs and has_collection_sync_api(col):
+            record_events_to_collection(col, evs)
+    except Exception:
+        pass
+    return note, dest_opt.deck_id
+
+
+def persist_edited_sequence_with_organization(
+    col: Any,
+    note: Any,
+    new_seq: Sequence,
+    *,
+    target_deck_id: Optional[int] = None,
+    selected_tags: Optional[List[str]] = None,
+) -> bool:
+    """Persist edits to an existing Sequence note cleanly, moving deck only if requested.
+
+    Returns True if the note was moved to a different deck.
+    """
+    current_deck = get_note_deck(col, note)
+    current_deck_id = current_deck.deck_id if current_deck is not None else None
+    wants_move = target_deck_id is not None and target_deck_id != current_deck_id
+
+    if wants_move:
+        validate_destination_deck(col, target_deck_id)
+        # Ensure the existing note has cards to move before mutating fields
+        cards_fn = getattr(note, "card_ids", None)
+        if callable(cards_fn) and not list(cards_fn() or ()):
+            raise DeckResolutionError("Sequence note has no cards to move.")
+
+    has_tags_attr = hasattr(note, "tags")
+    prev_tags = list(getattr(note, "tags", None) or ()) if has_tags_attr else []
+    try:
+        if selected_tags:
+            apply_tags_to_note(note, selected_tags, preserve_existing=True)
+        persist_edited_note_with_undo(
+            col,
+            note,
+            new_seq,
+            update_collection=True,
+            push_undo_snapshot=True,
+        )
+        moved = False
+        if wants_move and target_deck_id is not None:
+            moved = move_note_to_deck(col, note, target_deck_id)
+        return moved
+    except Exception:
+        if has_tags_attr:
+            try:
+                note.tags = list(prev_tags)
+            except Exception:
+                pass
+        raise
+
+
+def edit_existing_sequence_note(
+    mw: Any,
+    note: Any,
+    seq: Sequence,
+    *,
+    parent: Any = None,
+) -> Optional[Sequence]:
+    """Open SequenceEditorDialog on an existing note preserving its deck & user tags."""
+    from .editor import editor_state_from_sequence
+    from .ui.sequence_editor_dialog import make_sequence_editor_dialog_class
+    from aqt.qt import QDialog
+
+    col = getattr(mw, "col", None)
+    current_deck = get_note_deck(col, note) if col is not None else None
+    current_deck_id = current_deck.deck_id if current_deck is not None else None
+    deck_options: Optional[List[Tuple[int, str]]] = None
+    on_create_subdeck = None
+    if col is not None:
+        try:
+            regular = list_regular_decks(col)
+            deck_options = [(d.deck_id, d.name) for d in regular]
+            if (
+                current_deck is not None
+                and not current_deck.is_filtered
+                and not any(did == current_deck.deck_id for did, _ in deck_options)
+            ):
+                deck_options.append((current_deck.deck_id, current_deck.name))
+            on_create_subdeck = _make_subdeck_creator(col)
+        except DeckResolutionError:
+            deck_options = None
+
+    orig_tags = list(getattr(note, "tags", None) or ())
+    state = editor_state_from_sequence(seq)
+    DialogClass = make_sequence_editor_dialog_class()
+
+    def _persist_edit(new_seq: Sequence) -> None:
+        persist_edited_sequence_with_organization(
+            col,
+            note,
+            new_seq,
+            target_deck_id=dialog.selected_deck_id(),
+            selected_tags=dialog.selected_tags(),
+        )
+
+    dialog = DialogClass(
+        state=state,
+        parent=parent if parent is not None else mw,
+        on_save=_persist_edit,
+        deck_options=deck_options,
+        selected_deck_id=current_deck_id,
+        on_create_subdeck=on_create_subdeck,
+        initial_tags=orig_tags,
+        is_new_sequence=False,
+    )
+    accepted_code = (
+        getattr(getattr(QDialog, "DialogCode", None), "Accepted", None)
+        or QDialog.Accepted
+    )
+    if dialog.exec() != accepted_code:
+        return None
+    return dialog.result_sequence()
+
+
 def on_new_sequence(mw: Any = None) -> None:
     """Create a new note of the custom note type and open the editor on it.
 
@@ -627,10 +807,9 @@ def on_new_sequence(mw: Any = None) -> None:
     except ImportError as e:
         raise RuntimeError(f"on_new_sequence requires Anki: {e}")
 
-    from .notetype import ensure_note_type_exists, NOTE_TYPE_NAME
+    from .notetype import ensure_note_type_exists
     from .editor import new_editor_state
     from .ui.sequence_editor_dialog import make_sequence_editor_dialog_class
-    from .storage import save_sequence
     from aqt.qt import QDialog
 
     # Ensure note type exists
@@ -640,33 +819,32 @@ def on_new_sequence(mw: Any = None) -> None:
         showInfo(f"Failed to ensure note type exists: {e}")
         return
 
-    # Resolve and validate the destination deck before opening the editor
+    # Ensure root deck exists & resolve initial deck selection
     try:
-        target_deck_id = resolve_target_deck_id(
+        default_deck = resolve_default_new_sequence_deck(
             mw.col,
-            preferred_deck_name=_configured_target_deck_name(mw),
+            last_selected_deck_id=get_last_selected_deck_id(),
+            configured_target_deck_name=_configured_target_deck_name(mw),
         )
+        deck_options = [(d.deck_id, d.name) for d in list_regular_decks(mw.col)]
+        if not any(did == default_deck.deck_id for did, _ in deck_options):
+            deck_options.insert(0, (default_deck.deck_id, default_deck.name))
     except DeckResolutionError as e:
         showInfo(f"Cannot create new sequence: {e}")
         return
 
     def _persist_new(seq):
-        deck_id = resolve_target_deck_id(mw.col, preferred_deck_id=target_deck_id)
-        notetype = mw.col.models.by_name(NOTE_TYPE_NAME)
-        if notetype is None:
-            raise RuntimeError(f"Note type {NOTE_TYPE_NAME!r} not found")
-        note = mw.col.new_note(notetype)
-        save_sequence(note, seq)
-        mw.col.add_note(note, deck_id)
-        evs = record_editor_lifecycle_events(None, seq)
-        try:
-            from .sync_store import has_collection_sync_api, record_events_to_collection
-            if evs and has_collection_sync_api(mw.col):
-                record_events_to_collection(mw.col, evs)
-        except Exception:
-            pass
+        chosen_deck_id = dialog.selected_deck_id()
+        chosen_tags = dialog.selected_tags()
+        persist_new_sequence_note(
+            mw.col,
+            seq,
+            deck_id=chosen_deck_id,
+            tags=chosen_tags or None,
+            configured_target_deck_name=_configured_target_deck_name(mw),
+        )
 
-    # Open the editor with a fresh blank state
+    # Open the editor with a fresh blank state + Storage & Organization section
     state = new_editor_state()
     DialogClass = make_sequence_editor_dialog_class()
     dialog = DialogClass(
@@ -674,6 +852,10 @@ def on_new_sequence(mw: Any = None) -> None:
         parent=mw,
         on_save=_persist_new,
         window_title="Problem Solving — New Sequence",
+        deck_options=deck_options,
+        selected_deck_id=default_deck.deck_id,
+        on_create_subdeck=_make_subdeck_creator(mw.col),
+        is_new_sequence=True,
     )
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return
@@ -757,21 +939,8 @@ def on_edit_sequence(mw: Any = None) -> None:
         showInfo(f"Failed to load sequence: {e}")
         return
 
-    def _persist_edit(new_seq):
-        persist_edited_note_with_undo(
-            mw.col,
-            note,
-            new_seq,
-            update_collection=True,
-            push_undo_snapshot=True,
-        )
-
-    state = editor_state_from_sequence(seq)
-    DialogClass = make_sequence_editor_dialog_class()
-    dialog = DialogClass(state=state, parent=mw, on_save=_persist_edit)
-    if dialog.exec() != QDialog.DialogCode.Accepted:
-        return
-    if dialog.result_sequence() is None:
+    saved_seq = edit_existing_sequence_note(mw, note, seq, parent=mw)
+    if saved_seq is None:
         return
     tooltip("Sequence updated")
     try:

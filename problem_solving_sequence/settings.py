@@ -18,6 +18,7 @@ Local Only (Machine-specific):
   - ``theme_preference``: ``"auto"`` (follow Anki), ``"light"``, or ``"dark"``.
   - ``show_dashboard_widget``: Show/hide compact main-screen Anki status strip.
   - ``compact_density``: Tighter desktop spacing in dialogs when enabled.
+  - ``last_selected_deck_id``: Remembered destination Anki deck ID for New Sequence.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ LOCAL_SETTING_KEYS: Tuple[str, ...] = (
     "theme_preference",
     "show_dashboard_widget",
     "compact_density",
+    "last_selected_deck_id",
 )
 
 
@@ -59,6 +61,7 @@ class AddOnSettings:
     theme_preference: str = "auto"  # "auto" | "light" | "dark"
     show_dashboard_widget: bool = True
     compact_density: bool = False
+    last_selected_deck_id: Optional[int] = None
 
     # Portable AnkiWeb-synced preferences
     enable_gamification_feedback: bool = True
@@ -90,11 +93,22 @@ class AddOnSettings:
             "theme_preference": theme,
             "show_dashboard_widget": bool(self.show_dashboard_widget),
             "compact_density": bool(self.compact_density),
+            "last_selected_deck_id": _sanitize_deck_id(self.last_selected_deck_id),
         }
 
 
 def _local_prefs_path() -> Path:
     return _pl._addon_dir() / LOCAL_PREFS_FILENAME
+
+
+def _sanitize_deck_id(val: Any) -> Optional[int]:
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        did = int(val)
+        return did if did > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _sanitize_window(val: Any) -> Optional[int]:
@@ -129,6 +143,7 @@ def load_local_prefs() -> Dict[str, Any]:
             "theme_preference": theme if theme in ("auto", "light", "dark") else "auto",
             "show_dashboard_widget": bool(raw.get("show_dashboard_widget", True)),
             "compact_density": bool(raw.get("compact_density", False)),
+            "last_selected_deck_id": _sanitize_deck_id(raw.get("last_selected_deck_id")),
         }
     except Exception:
         return AddOnSettings().local_dict()
@@ -139,10 +154,15 @@ def save_local_prefs(prefs: Dict[str, Any]) -> bool:
     target = _local_prefs_path()
     tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     theme = prefs.get("theme_preference")
+    if "last_selected_deck_id" in prefs:
+        deck_id = _sanitize_deck_id(prefs.get("last_selected_deck_id"))
+    else:
+        deck_id = _sanitize_deck_id(load_local_prefs().get("last_selected_deck_id"))
     clean = {
         "theme_preference": theme if theme in ("auto", "light", "dark") else "auto",
         "show_dashboard_widget": bool(prefs.get("show_dashboard_widget", True)),
         "compact_density": bool(prefs.get("compact_density", False)),
+        "last_selected_deck_id": deck_id,
     }
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +176,18 @@ def save_local_prefs(prefs: Dict[str, Any]) -> bool:
         except OSError:
             pass
         return False
+
+
+def get_last_selected_deck_id() -> Optional[int]:
+    """Return the remembered destination deck ID for New Sequence, or None."""
+    return _sanitize_deck_id(load_local_prefs().get("last_selected_deck_id"))
+
+
+def set_last_selected_deck_id(deck_id: Optional[int]) -> bool:
+    """Persist the remembered destination deck ID in local machine preferences."""
+    current = load_local_prefs()
+    current["last_selected_deck_id"] = _sanitize_deck_id(deck_id)
+    return save_local_prefs(current)
 
 
 def _extract_portable_from_collection(col: Any) -> Dict[str, Any]:
@@ -199,6 +231,7 @@ def load_settings(
         theme_preference=local["theme_preference"],
         show_dashboard_widget=local["show_dashboard_widget"],
         compact_density=local["compact_density"],
+        last_selected_deck_id=local.get("last_selected_deck_id"),
         enable_gamification_feedback=bool(merged_p.get("enable_gamification_feedback", True)),
         enable_animations=bool(merged_p.get("enable_animations", True)),
         enable_level_up_notifications=bool(merged_p.get("enable_level_up_notifications", True)),
@@ -414,6 +447,7 @@ def import_user_data_bundle(
             theme_preference=merged_dict.get("theme_preference", "auto"),
             show_dashboard_widget=bool(merged_dict.get("show_dashboard_widget", True)),
             compact_density=bool(merged_dict.get("compact_density", False)),
+            last_selected_deck_id=cur_cfg.last_selected_deck_id,
             enable_gamification_feedback=bool(merged_dict.get("enable_gamification_feedback", True)),
             enable_animations=bool(merged_dict.get("enable_animations", True)),
             enable_level_up_notifications=bool(merged_dict.get("enable_level_up_notifications", True)),

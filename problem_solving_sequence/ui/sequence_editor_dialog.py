@@ -20,8 +20,13 @@ Per docs/EDITOR_DESIGN.md:
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, List, Optional, Tuple
 
+from ..deck_organization import (
+    generate_organization_tags,
+    merge_note_tags,
+    parse_tag_input,
+)
 from ..editor import (
     EditorState,
     _editable_problem_fields,
@@ -45,10 +50,13 @@ def _import_qt():
             QAbstractItemView,
             QApplication,
             QCheckBox,
+            QComboBox,
             QDialog,
             QDialogButtonBox,
             QFormLayout,
+            QFrame,
             QHBoxLayout,
+            QInputDialog,
             QLabel,
             QLineEdit,
             QListWidget,
@@ -76,9 +84,12 @@ def make_sequence_editor_dialog_class():
             f"make_sequence_editor_dialog_class requires aqt + aqt.utils: {qt_or_err}"
         )
 
+    QComboBox = qt_or_err["QComboBox"]
     QDialog = qt_or_err["QDialog"]
     QDialogButtonBox = qt_or_err["QDialogButtonBox"]
+    QFrame = qt_or_err["QFrame"]
     QHBoxLayout = qt_or_err["QHBoxLayout"]
+    QInputDialog = qt_or_err["QInputDialog"]
     QLabel = qt_or_err["QLabel"]
     QLineEdit = qt_or_err["QLineEdit"]
     QListWidget = qt_or_err["QListWidget"]
@@ -104,6 +115,13 @@ def make_sequence_editor_dialog_class():
             parent=None,
             on_save: Optional[Callable[[Sequence], None]] = None,
             window_title: Optional[str] = None,
+            deck_options: Optional[List[Tuple[int, str]]] = None,
+            selected_deck_id: Optional[int] = None,
+            on_create_subdeck: Optional[
+                Callable[[str], Tuple[int, str, List[Tuple[int, str]], bool]]
+            ] = None,
+            initial_tags: Optional[List[str]] = None,
+            is_new_sequence: bool = False,
         ):
             super().__init__(parent)
             self._initial_state = state
@@ -113,11 +131,25 @@ def make_sequence_editor_dialog_class():
             self._expanded_optional_ids: set[str] = set()
             self._last_preview_html: str = ""
             self._dark_mode = detect_anki_dark_mode()
+            self._deck_options: Optional[List[Tuple[int, str]]] = (
+                list(deck_options) if deck_options is not None else None
+            )
+            self._initial_deck_id: Optional[int] = selected_deck_id
+            self._on_create_subdeck_cb = on_create_subdeck
+            self._initial_tags: List[str] = list(initial_tags or ())
+            self._is_new_sequence: bool = bool(is_new_sequence)
+            self._deck_combo = None
+            self._new_subdeck_btn = None
+            self._tags_edit = None
+            self._suggest_tags_btn = None
+            self._tags_manually_edited: bool = not self._is_new_sequence
+            self._initial_tags_text: str = ""
             self.setWindowTitle(window_title or "Problem Solving — Edit Sequence")
-            self.resize(760, 640)
+            self.resize(760, 680 if self._deck_options is not None else 640)
             self.setStyleSheet(qt_dialog_stylesheet(self._dark_mode))
             self._build_ui()
             self._refresh_from_state()
+            self._initialize_organization_fields()
 
         # ----- UI construction ----------------------------------------
 
@@ -148,6 +180,68 @@ def make_sequence_editor_dialog_class():
             self._status_label.setStyleSheet(f"color: {t.text_muted};")
             id_row.addWidget(self._status_label)
             layout.addLayout(id_row)
+
+            # Storage & Organization section (shown when deck context is supplied)
+            if self._deck_options is not None:
+                org_card = QFrame()
+                org_card.setObjectName("pssSectionCard")
+                org_lay = QVBoxLayout(org_card)
+                org_lay.setContentsMargins(12, 8, 12, 8)
+                org_lay.setSpacing(6)
+
+                org_hdr = QHBoxLayout()
+                org_eyebrow = QLabel("STORAGE & ORGANIZATION")
+                org_eyebrow.setStyleSheet(
+                    f"font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: {t.primary_accent_text};"
+                )
+                org_hdr.addWidget(org_eyebrow)
+                org_hdr.addStretch(1)
+                org_note_lbl = QLabel("One Anki note holds the whole sequence")
+                org_note_lbl.setStyleSheet(f"color: {t.text_muted}; font-size: 11px;")
+                org_hdr.addWidget(org_note_lbl)
+                org_lay.addLayout(org_hdr)
+
+                deck_row = QHBoxLayout()
+                deck_row.setSpacing(8)
+                deck_lbl = QLabel("Target deck:")
+                deck_lbl.setMinimumWidth(82)
+                deck_row.addWidget(deck_lbl)
+                self._deck_combo = QComboBox()
+                self._populate_deck_combo(self._deck_options, self._initial_deck_id)
+                self._deck_combo.currentIndexChanged.connect(self._on_deck_selection_changed)
+                deck_row.addWidget(self._deck_combo, stretch=1)
+
+                self._new_subdeck_btn = QPushButton("+ New Subdeck…")
+                self._new_subdeck_btn.setToolTip(
+                    "Create a topic subdeck under 'Problem Solving' (e.g. Arrays or Arrays::Prefix Sums)"
+                )
+                self._new_subdeck_btn.setEnabled(self._on_create_subdeck_cb is not None)
+                self._new_subdeck_btn.clicked.connect(self._on_create_subdeck)
+                deck_row.addWidget(self._new_subdeck_btn)
+                org_lay.addLayout(deck_row)
+
+                tags_row = QHBoxLayout()
+                tags_row.setSpacing(8)
+                tags_lbl = QLabel("Tags:")
+                tags_lbl.setMinimumWidth(82)
+                tags_row.addWidget(tags_lbl)
+                self._tags_edit = QLineEdit()
+                self._tags_edit.setPlaceholderText("e.g. problem-solving arrays leetcode")
+                self._tags_edit.setToolTip(
+                    "Space-separated Anki tags. Existing note tags are preserved on save."
+                )
+                self._tags_edit.textEdited.connect(self._on_tags_edited)
+                tags_row.addWidget(self._tags_edit, stretch=1)
+
+                self._suggest_tags_btn = QPushButton("Suggest")
+                self._suggest_tags_btn.setToolTip(
+                    "Add suggested tags from topic, subdeck, and problem platform"
+                )
+                self._suggest_tags_btn.clicked.connect(self._on_suggest_tags)
+                tags_row.addWidget(self._suggest_tags_btn)
+                org_lay.addLayout(tags_row)
+
+                layout.addWidget(org_card)
 
             # "Total: N problems" + Sort Easy -> Hard + Add Problem buttons
             add_row = QHBoxLayout()
@@ -200,7 +294,135 @@ def make_sequence_editor_dialog_class():
             # Wire up title/topic edits (tracks pending edit indicators without
             # flooding the 10-slot undo buffer on every keystroke).
             self._title_edit.textChanged.connect(self._on_widget_edited)
-            self._topic_edit.textChanged.connect(self._on_widget_edited)
+            self._topic_edit.textChanged.connect(self._on_topic_text_changed)
+
+        # ----- Storage & Organization helpers --------------------------
+
+        def _populate_deck_combo(
+            self,
+            options: List[Tuple[int, str]],
+            select_deck_id: Optional[int],
+        ) -> None:
+            if self._deck_combo is None:
+                return
+            self._deck_combo.blockSignals(True)
+            try:
+                self._deck_combo.clear()
+                for did, name in options:
+                    self._deck_combo.addItem(name, did)
+                idx = (
+                    self._deck_combo.findData(select_deck_id)
+                    if select_deck_id is not None
+                    else -1
+                )
+                if idx >= 0:
+                    self._deck_combo.setCurrentIndex(idx)
+                elif self._deck_combo.count() > 0:
+                    self._deck_combo.setCurrentIndex(0)
+            finally:
+                self._deck_combo.blockSignals(False)
+
+        def _selected_deck_name(self) -> str:
+            if self._deck_combo is None or self._deck_combo.currentIndex() < 0:
+                return ""
+            return str(self._deck_combo.currentText() or "")
+
+        def _suggested_org_tags(self) -> List[str]:
+            problems = [row.get_problem() for row in self._row_widgets()] or list(
+                self._state.sequence.problems
+            )
+            preview_seq = self._state.sequence
+            try:
+                from dataclasses import replace as _dc_replace
+                preview_seq = _dc_replace(
+                    preview_seq,
+                    title=self._title_edit.text(),
+                    topic=self._topic_edit.text(),
+                    problems=problems,
+                )
+            except Exception:
+                pass
+            return generate_organization_tags(
+                preview_seq,
+                deck_name=self._selected_deck_name(),
+            )
+
+        def _initialize_organization_fields(self) -> None:
+            if self._tags_edit is None:
+                return
+            if self._initial_tags:
+                init_tags = list(self._initial_tags)
+            elif self._is_new_sequence:
+                init_tags = self._suggested_org_tags()
+            else:
+                init_tags = []
+            text = " ".join(init_tags)
+            self._tags_edit.blockSignals(True)
+            self._tags_edit.setText(text)
+            self._tags_edit.blockSignals(False)
+            self._initial_tags_text = text
+            self._update_status_indicators()
+
+        def _refresh_suggested_tags_if_auto(self) -> None:
+            if self._tags_edit is None or self._tags_manually_edited:
+                return
+            suggested = self._suggested_org_tags()
+            self._tags_edit.blockSignals(True)
+            self._tags_edit.setText(" ".join(suggested))
+            self._tags_edit.blockSignals(False)
+
+        def _on_topic_text_changed(self) -> None:
+            self._refresh_suggested_tags_if_auto()
+            self._update_status_indicators()
+
+        def _on_deck_selection_changed(self) -> None:
+            self._refresh_suggested_tags_if_auto()
+            self._update_status_indicators()
+
+        def _on_tags_edited(self) -> None:
+            self._tags_manually_edited = True
+            self._update_status_indicators()
+
+        def _on_suggest_tags(self) -> None:
+            if self._tags_edit is None:
+                return
+            existing = parse_tag_input(self._tags_edit.text())
+            merged = merge_note_tags(existing, self._suggested_org_tags())
+            self._tags_edit.setText(" ".join(merged))
+            self._tags_manually_edited = True
+            self._update_status_indicators()
+
+        def _on_create_subdeck(self) -> None:
+            if self._on_create_subdeck_cb is None:
+                return
+            raw_name, ok = QInputDialog.getText(
+                self,
+                "Create Topic Subdeck",
+                "Subdeck name under 'Problem Solving'\n"
+                "(e.g. Arrays or Arrays::Prefix Sums):",
+            )
+            if not ok or not raw_name.strip():
+                return
+            try:
+                new_did, new_name, updated_options, created = self._on_create_subdeck_cb(
+                    raw_name
+                )
+            except Exception as exc:
+                QMessageBox.warning(
+                    self,
+                    "Cannot create subdeck",
+                    str(exc),
+                )
+                return
+
+            self._deck_options = list(updated_options)
+            self._populate_deck_combo(self._deck_options, new_did)
+            self._refresh_suggested_tags_if_auto()
+            self._update_status_indicators()
+            if created:
+                tooltip(f"Created subdeck: {new_name}")
+            else:
+                tooltip(f"Selected existing deck: {new_name}")
 
         # ----- State -> UI sync ----------------------------------------
 
@@ -230,6 +452,10 @@ def make_sequence_editor_dialog_class():
             if self._title_edit.text() != seq.title:
                 return True
             if self._topic_edit.text() != seq.topic:
+                return True
+            if self._deck_combo is not None and self.selected_deck_id() != self._initial_deck_id:
+                return True
+            if self._tags_edit is not None and self._tags_edit.text().strip() != self._initial_tags_text.strip():
                 return True
             rows = self._row_widgets()
             if len(rows) != len(seq.problems):
@@ -590,6 +816,19 @@ def make_sequence_editor_dialog_class():
             self.reject()
 
         # ----- Public API ----------------------------------------------
+
+        def selected_deck_id(self) -> Optional[int]:
+            """Return the selected destination Anki deck ID, or None if no selector."""
+            if self._deck_combo is None:
+                return self._initial_deck_id
+            data = self._deck_combo.currentData()
+            return int(data) if isinstance(data, int) and not isinstance(data, bool) else None
+
+        def selected_tags(self) -> List[str]:
+            """Return parsed tags from the Storage & Organization field."""
+            if self._tags_edit is None:
+                return list(self._initial_tags)
+            return parse_tag_input(self._tags_edit.text())
 
         def result_sequence(self) -> Optional[Sequence]:
             """Return the saved Sequence, or None if cancelled."""

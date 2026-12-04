@@ -2,6 +2,13 @@
 
 All notable changes to **Problem Solving — Practice Sequence** are documented here.
 
+## `Unreleased` (`feature/smart-deck-organization` — Smart Deck Organization)
+
+### Added & Improved
+- **Hybrid Hierarchical Deck Organization (`deck_organization.py`, `menu.py`, `settings.py`):** Automatically creates/reuses a **`Problem Solving`** root deck as the default destination for new sequences, remembers `last_selected_deck_id` locally with safe fallback to `Problem Solving` if deleted/filtered, rejects filtered decks with clear errors, supports creating single or nested topic subdecks (`Problem Solving::Arrays`, `Problem Solving::Arrays::Prefix Sums`) cleanly without duplicates, and preserves existing sequence deck assignments on edit while allowing intentional moves via `col.set_deck(...)` without duplicating notes.
+- **Storage & Organization Editor Section (`ui/sequence_editor_dialog.py`):** Added a Rawdah-styled `STORAGE & ORGANIZATION` section pairing **Target deck** + **+ New Subdeck…** with auto-suggested, user-editable normalized **Tags** (`problem-solving`, topic, subdeck leaf, platform) that always preserve existing unrelated user tags.
+- **My Sequences Deck Integration (`analytics.py`, `ui/insights_dialog.py`):** Added an authoritative **All decks** hierarchical filter (`Problem Solving` matches subdecks too) and Study Plan deck display without duplicating sources of truth.
+
 ## `1.0.0` (First Stable Public Release)
 
 ### Release Finalization

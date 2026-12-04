@@ -361,6 +361,7 @@ def make_settings_dialog_class():
                 theme_preference=str(self._theme_combo.currentData() or "auto"),
                 show_dashboard_widget=self._dash_widget_cb.isChecked(),
                 compact_density=self._compact_cb.isChecked(),
+                last_selected_deck_id=self._settings.last_selected_deck_id,
                 enable_gamification_feedback=self._feedback_cb.isChecked(),
                 enable_animations=self._anim_cb.isChecked(),
                 enable_level_up_notifications=self._lvl_notif_cb.isChecked(),

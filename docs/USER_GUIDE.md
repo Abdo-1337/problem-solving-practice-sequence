@@ -20,7 +20,11 @@ You stay inside Anki's normal study flow while getting:
 
 1. Open **Tools → Problem Solving → New Sequence**.
 2. Enter a **Sequence title** (e.g., *Sliding Window Patterns*) and **Topic** (e.g., *Sliding Window*).
-3. Fill in 2–4 problems ordered from **Easy** to **Medium** / **Hard** (click **+ Add Problem**, or **Sort Easy → Hard**).
+3. Review **Storage & Organization**:
+   - **Target deck** defaults to **`Problem Solving`** (auto-created if absent) or remembers your **`last_selected_deck_id`** safely with automatic fallback to `Problem Solving` if deleted.
+   - Click **+ New Subdeck…** to create a topic or nested subdeck (for example, `Arrays` → `Problem Solving::Arrays`, or `Arrays::Prefix Sums` → `Problem Solving::Arrays::Prefix Sums`). Filtered decks cannot be used as destinations.
+   - Review or edit generated **Tags** (`problem-solving`, normalized topic, subdeck leaf, platform); unrelated existing tags are always preserved when editing.
+4. Fill in 2–4 problems ordered from **Easy** to **Medium** / **Hard** (click **+ Add Problem**, or **Sort Easy → Hard**).
    - Required per problem: **Title**, **Difficulty**, **Platform**, **Learning goal**. URL is optional (check *Offline / no URL* for offline books/sheets).
    - Expand **▷ Optional fields** for *Hints*, *Notes*, *Expected Complexity*, and *Personal Notes*.
 4. Click **Save** and study the deck normally.

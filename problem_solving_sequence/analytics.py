@@ -232,6 +232,7 @@ class SequenceListItem:
     easy_count: int = 0
     med_count: int = 0
     hard_count: int = 0
+    deck_name: str = ""
 
 
 _LIFECYCLE_LABELS: Dict[str, str] = {
@@ -248,6 +249,7 @@ def build_sequence_list_items(
     events: Optional[List[PracticeEvent]] = None,
     *,
     today: Optional[date] = None,
+    deck_names: Optional[List[str]] = None,
 ) -> List[SequenceListItem]:
     """Build scalable O(N + E) list items for My Sequences search, filter, and sort."""
     ref_day = today or datetime.now(timezone.utc).date()
@@ -294,7 +296,10 @@ def build_sequence_list_items(
         tiers_str = " · ".join(tier_parts) if tier_parts else "—"
         prob_titles = " ".join(p.title for p in seq.problems)
         prob_topics = " ".join(p.topic for p in seq.problems if p.topic)
-        search_blob = f"{seq.title} {seq.topic} {next_title} {prob_titles} {prob_topics}".lower()
+        deck_lbl = ""
+        if deck_names is not None and idx < len(deck_names):
+            deck_lbl = str(deck_names[idx] or "").strip()
+        search_blob = f"{seq.title} {seq.topic} {deck_lbl} {next_title} {prob_titles} {prob_topics}".lower()
 
         items.append(
             SequenceListItem(
@@ -319,6 +324,7 @@ def build_sequence_list_items(
                 easy_count=e_cnt,
                 med_count=m_cnt,
                 hard_count=h_cnt,
+                deck_name=deck_lbl,
             )
         )
     return items
@@ -332,6 +338,7 @@ def filter_and_sort_sequences(
     status_filter: str = "",
     difficulty_filter: str = "",
     progress_filter: str = "",
+    deck_filter: str = "",
     sort_by: str = "recent",
 ) -> List[SequenceListItem]:
     """Filter and sort ``SequenceListItem`` rows deterministically."""
@@ -348,6 +355,9 @@ def filter_and_sort_sequences(
     p_filt = progress_filter.strip().lower()
     if p_filt in ("", "all", "all progress"):
         p_filt = ""
+    dk_filt = deck_filter.strip().lower()
+    if dk_filt in ("", "all", "all decks"):
+        dk_filt = ""
 
     filtered: List[SequenceListItem] = []
     for it in items:
@@ -355,6 +365,10 @@ def filter_and_sort_sequences(
             continue
         if t_filt and it.topic.strip().lower() != t_filt.lower():
             continue
+        if dk_filt:
+            it_deck = it.deck_name.strip().lower()
+            if it_deck != dk_filt and not it_deck.startswith(f"{dk_filt}::"):
+                continue
         if s_filt and it.lifecycle_state != s_filt:
             continue
         if d_filt and d_filt not in it.difficulty_buckets:
