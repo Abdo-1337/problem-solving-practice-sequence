@@ -878,8 +878,10 @@ def make_insights_hub_dialog_class():
             self._topic_combo.blockSignals(False)
 
         def _refresh_deck_filter_options(self, deck_names: List[str]) -> None:
+            from ..deck_organization import expand_deck_filter_options
+
             prev = self._deck_combo.currentData() or ""
-            decks = sorted({(d or "").strip() for d in deck_names if (d or "").strip()}, key=str.lower)
+            decks = expand_deck_filter_options(deck_names)
             self._deck_combo.blockSignals(True)
             self._deck_combo.clear()
             self._deck_combo.addItem("All decks", "")
@@ -993,6 +995,14 @@ def make_insights_hub_dialog_class():
             self._seq_table.blockSignals(True)
             self._seq_table.setUpdatesEnabled(False)
             try:
+                for old_r in range(self._seq_table.rowCount()):
+                    old_w = self._seq_table.cellWidget(old_r, 4)
+                    if old_w is not None:
+                        self._seq_table.removeCellWidget(old_r, 4)
+                        old_w.hide()
+                        old_w.setParent(None)
+                        old_w.deleteLater()
+                self._seq_table.clearContents()
                 self._seq_table.setRowCount(shown)
                 for row_idx, item in enumerate(self._filtered_items):
                     if prev_sid and item.sequence_id == prev_sid:
@@ -1341,6 +1351,11 @@ def make_insights_hub_dialog_class():
             saved = edit_existing_sequence_note(self._mw, note, seq, parent=self)
             if saved is not None:
                 tooltip("Sequence updated")
+                try:
+                    from ..dashboard_widget import refresh_main_dashboard_widget
+                    refresh_main_dashboard_widget(self._mw)
+                except Exception:
+                    pass
                 self.refresh_data()
 
     return InsightsHubDialog

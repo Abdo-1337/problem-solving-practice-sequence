@@ -415,6 +415,20 @@ class TestMySequencesDeckIntegration:
         external = A.filter_and_sort_sequences(items, deck_filter="Custom External Deck")
         assert [it.title for it in external] == ["Legacy System Design"]
 
+    def test_expand_deck_filter_options_includes_hierarchy_ancestors(self):
+        expanded = DO.expand_deck_filter_options([
+            "External Coding Prep",
+            "Problem Solving::Binary Search",
+            "Problem Solving::Arrays::Prefix Sums",
+        ])
+        assert expanded == [
+            "Problem Solving",
+            "Problem Solving::Arrays",
+            "Problem Solving::Arrays::Prefix Sums",
+            "Problem Solving::Binary Search",
+            "External Coding Prep",
+        ]
+
 
 # ---------------------------------------------------------------------------
 # 5. Real Anki SQLite Collection tests
@@ -652,13 +666,20 @@ class TestSequenceEditorDeckOrganizationQt:
             HubClass = make_insights_hub_dialog_class()
             hub = HubClass(mw_stub)
             try:
-                assert hub._deck_combo.count() >= 3  # All decks + subdecks
+                assert hub._deck_combo.count() >= 4  # All decks, Problem Solving ancestor, subdecks
+                assert hub._deck_combo.findData("Problem Solving") >= 0
                 idx = hub._deck_combo.findData("Problem Solving::Arrays")
                 assert idx >= 0
                 hub._deck_combo.setCurrentIndex(idx)
                 assert hub._seq_table.rowCount() == 1
                 assert hub._seq_table.item(0, 0).text() == "Prefix Patterns"
                 assert "Deck: Problem Solving::Arrays" in hub._study_plan_sub.text()
+                # Regression check: shrinking table rows detaches & deletes old State cell widgets
+                viewport_pills = [
+                    ch for ch in hub._seq_table.viewport().children()
+                    if ch.isWidgetType() and getattr(ch, "layout", lambda: None)() is not None
+                ]
+                assert len(viewport_pills) == 1
             finally:
                 hub._cleanup_webview()
                 hub.deleteLater()

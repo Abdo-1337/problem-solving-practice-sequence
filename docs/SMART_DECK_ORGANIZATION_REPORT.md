@@ -1,10 +1,10 @@
 # Smart Deck Organization Report (`feature/smart-deck-organization`)
 
-**Feature:** Hybrid Hierarchical Deck Organization & Sequence Tagging  
-**Base Release:** `v1.0.0` (`cd83fcf`)  
-**Feature Branch:** `feature/smart-deck-organization`  
-**Package Built:** `dist/problem_solving_sequence.ankiaddon` (`246,050` bytes, `43` files)  
-**Package SHA-256:** `18d2527dcb28044aba4935ecbbdabea882ed31ea70d9aff3e3e4a37d64cbc8f1`  
+**Feature:** Hybrid Hierarchical Deck Organization & Sequence Tagging
+**Base Release:** `v1.0.0` (`cd83fcf`)
+**Feature Branch:** `feature/smart-deck-organization` (`c12ee79` + live GUI fixes)
+**Final Package Built:** `dist/problem_solving_sequence.ankiaddon` (`246,312` bytes, `43` files)
+**Final Package SHA-256:** `4084bfb68b425bf4bbcd336b1046c979c9e8d4edbc264907029802a710364f56`
 
 ---
 
@@ -34,7 +34,8 @@ Before modifying any code, inspection of `models.py`, `editor.py`, `notetype.py`
 
 ### Created
 - [`problem_solving_sequence/deck_organization.py`](../problem_solving_sequence/deck_organization.py) — Hybrid deck resolution, root/subdeck creation, validation, non-duplicating note deck moves, and tag normalization/merging.
-- [`tests/test_deck_organization.py`](../tests/test_deck_organization.py) — `21` unit, failure, real-Anki SQLite `Collection`, and offscreen Qt dialog/hub tests.
+- [`tests/test_deck_organization.py`](../tests/test_deck_organization.py) — `22` unit, failure, real-Anki SQLite `Collection`, and offscreen Qt dialog/hub tests.
+- [`docs/evidence/smart_deck_organization/`](evidence/smart_deck_organization/) — `8` live Anki Desktop `26.05` (`DISPLAY=:0`) verification screenshots (`01`–`08`).
 - [`docs/SMART_DECK_ORGANIZATION_REPORT.md`](SMART_DECK_ORGANIZATION_REPORT.md) — This report.
 
 ### Modified
@@ -84,18 +85,31 @@ Before modifying any code, inspection of `models.py`, `editor.py`, `notetype.py`
 
 ## 7. Tests Performed & Exact Results
 
-1. **Targeted Deck Organization Suite (`tests/test_deck_organization.py` under Anki `26.05` + `QT_QPA_PLATFORM=offscreen`):**
-   - Command:
-     `LD_LIBRARY_PATH="$HOME/libs/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}" QT_QPA_PLATFORM=offscreen PYTHONPATH="/media/aghafir/Cluster/Applications/anki-linux/app_packages:.venv/lib/python3.10/site-packages:." /media/aghafir/Cluster/Applications/anki-linux/python/bin/python3 -m pytest tests/test_deck_organization.py -q`
-   - Result: **`21 passed` in `0.35s`** (`0` failed, `0` skipped — covers mock failure paths, real Anki `26.05` SQLite `Collection` note creation/moving/SRS preservation/filtered deck rejection, and PyQt6 offscreen `SequenceEditorDialog` + `InsightsHubDialog` deck filtering).
-2. **Full Anki `26.05` + PyQt6 Offscreen Suite (all tests):**
-   - Command: Same env with `-m pytest -q` across the whole `tests/` tree.
-   - Result: **`472 passed, 1 warning` in `11.26s`** (`0` failed, `0` skipped; the single pre-existing warning is `PytestRemovedIn10Warning` on `tests/test_menu.py::TestRegisterToolsMenu`).
-3. **Complete Offline Pure-Python Suite:**
-   - Command: `.venv/bin/python -m pytest -q`
-   - Result: **`407 passed, 65 skipped` in `9.80s`** (`0` failed; `anki`/`aqt` tests skipped cleanly outside Anki runtime).
-4. **Static Whitespace / Diff Check:**
-   - `git diff --check` → exit code `0` (clean).
+### 7.1 Automated Unit Tests (Offline Pure-Python `.venv`)
+- **Command:** `.venv/bin/python -m pytest -q`
+- **Result:** **`408 passed, 65 skipped` in `9.30s`** (`0` failed; `anki`/`aqt` integration tests skipped cleanly outside Anki runtime).
+
+### 7.2 Integration Tests (Real Anki `26.05` SQLite `Collection` + PyQt6 `offscreen`)
+- **Targeted Deck Organization Suite (`tests/test_deck_organization.py`):**
+  - **Command:** `LD_LIBRARY_PATH="$HOME/libs/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}" QT_QPA_PLATFORM=offscreen PYTHONPATH="/media/aghafir/Cluster/Applications/anki-linux/app_packages:.venv/lib/python3.10/site-packages:." /media/aghafir/Cluster/Applications/anki-linux/python/bin/python3 -m pytest tests/test_deck_organization.py -q`
+  - **Result:** **`22 passed` in `0.34s`** (`0` failed, `0` skipped — covers mock failure paths, hierarchical ancestor expansion, real Anki `26.05` SQLite note creation/moving/SRS preservation/filtered-deck rejection, and PyQt6 offscreen `SequenceEditorDialog` + `InsightsHubDialog` regression checks).
+- **Full Anki `26.05` + PyQt6 Offscreen Suite:**
+  - **Result:** **`473 passed, 1 warning` in `11.20s`** (`0` failed, `0` skipped; the single pre-existing warning is `PytestRemovedIn10Warning` on `tests/test_menu.py::TestRegisterToolsMenu`).
+- **Static Check:** `git diff --check` → exit code `0`.
+
+### 7.3 Actual Anki Desktop `26.05` Live GUI Tests (`DISPLAY=:0`, Isolated Profile)
+Executed against the final packaged `dist/problem_solving_sequence.ankiaddon` installed in an isolated temporary Anki base directory (`/tmp/anki_pss_smart_deck_verify`) on X11 (`DISPLAY=:0`, `ANKI EXIT: 0`, `errors: []`, `diagnostic_lines: []`):
+- **Test A (New Sequence):** Triggered `Tools → Problem Solving → New Sequence`; verified **Storage & Organization** card, `Target deck` dropdown defaulting to **`Problem Solving`**, auto tags (`problem-solving`, `arrays`), and saved note stored in `Problem Solving` (`01_new_sequence_dialog_light.png`, `02_storage_organization_target_deck.png`).
+- **Test B (`+ New Subdeck…` & Anki Browse):** Created `"Arrays"` via `QInputDialog` (`03_new_subdeck_dialog.png`), verified `Problem Solving::Arrays`, nested `Problem Solving::Arrays::Prefix Sums`, duplicate reuse (`created=False`), and inspected saved notes in live Anki **Browse** showing the `Deck` column (`04_anki_browse_saved_decks.png`, `browse_row_count: 2`).
+- **Test C (Remember Last Deck & Fallback):** Verified reopening New Sequence preselected `Problem Solving::Arrays`, and after deleting a temporary remembered deck via `mw.col.decks.remove(...)`, New Sequence safely fell back to `Problem Solving` (not `Default`).
+- **Tests D & E (Preservation, Move & Data Integrity):** Edited an external sequence in `External Coding Prep` (`05_edit_existing_external_deck.png`), saved without changing deck → preserved `External Coding Prep`; then moved intentionally to `Problem Solving::Arrays::Prefix Sums` → zero duplicate notes (`duplicate_notes_created: 0`), `note.id`, `Sequence.id`, problem UUIDs, completed/deferred states, history log, SRS (`due=55`, `ivl=12`, `factor=2600`, `reps=6`), and unrelated tags (`interview-2026`, `KeepMyCustomTag`) remained intact.
+- **Test F (`My Sequences` Deck Filter):** Verified filtering by `Problem Solving` includes root + child subdeck sequences while excluding external decks (`06_my_sequences_filter_root.png`), filtering by `Problem Solving::Arrays` scopes to `Arrays` + `Arrays::Prefix Sums` cleanly (`07_my_sequences_filter_arrays.png`), `External Coding Prep` remains filterable, `Problem Solving` appears automatically even when only child subdecks hold sequences, and zero orphaned `State` cell widgets remain (`08_new_sequence_dark.png`).
+- **Test G (Invalid Destinations):** Confirmed real filtered deck (`Cram Filtered`) is excluded from `list_regular_decks`, rejected by `validate_destination_deck`, deleted deck IDs fail cleanly without falling back to `Default`, and invalid subdeck paths (`""`, `"::"`, `"Arrays::"`) raise `DeckResolutionError`.
+
+### 7.4 Bugs Found During Live GUI Verification & Fixed
+1. **Orphaned `State` cell widgets in `My Sequences` (`ui/insights_dialog.py::_render_sequences_table`):** Filtering down to fewer rows left previous `QTableWidget` `cellWidget` pill widgets visible in `viewport()` because `deleteLater()` waited on event-loop teardown while still parented to `viewport()`. **Fix:** Explicitly `removeCellWidget`, `hide()`, `setParent(None)`, and `deleteLater()` old column-4 widgets + `clearContents()` before resizing rows.
+2. **Missing ancestor deck options (`deck_organization.py::expand_deck_filter_options` + `ui/insights_dialog.py::_refresh_deck_filter_options`):** When sequences existed only inside subdecks (none directly in `Problem Solving`), `Problem Solving` was omitted from the `All decks` filter. **Fix:** Added hierarchical ancestor expansion (`expand_deck_filter_options`) sorted with `Problem Solving` hierarchy first.
+3. **Stale DeckBrowser widget after hub edit (`ui/insights_dialog.py::_on_edit_selected`):** Refreshed `refresh_main_dashboard_widget(self._mw)` after editing/moving a sequence in `My Sequences`.
 
 ---
 
@@ -103,27 +117,21 @@ Before modifying any code, inspection of `models.py`, `editor.py`, `notetype.py`
 
 - Built with `bash scripts/package_addon.sh`:
   - **Output:** `dist/problem_solving_sequence.ankiaddon`
-  - **Size:** `246,050` bytes (`43` files at archive root, including `deck_organization.py` & `LICENSE`)
-  - **SHA-256:** `18d2527dcb28044aba4935ecbbdabea882ed31ea70d9aff3e3e4a37d64cbc8f1`
+  - **Size:** `246,312` bytes (`43` files at archive root, including `deck_organization.py` & `LICENSE`)
+  - **SHA-256:** `4084bfb68b425bf4bbcd336b1046c979c9e8d4edbc264907029802a710364f56`
 - Verified with `python3 scripts/verify_ankiaddon.py dist/problem_solving_sequence.ankiaddon`:
-  - Result: **`PASS`** (`0` cache/dev/test leaks, valid `manifest.json`, byte-for-byte source parity, valid AST, runtime imports OK).
+  - Result: **`PASS`** (`0` cache/dev/test leaks, valid `manifest.json` at `1.0.0` / `min_point_version: 240600`, byte-for-byte source parity, valid AST, runtime imports OK).
 
 ---
 
 ## 9. Git Commit & Branch Details
 
-Recorded after commit & push (`main` untouched at `v1.0.0` `cd83fcf`):
-- Feature branch: `feature/smart-deck-organization`
-- See `git log -n 2` and push output reported in final delivery.
+- Feature branch: `feature/smart-deck-organization` (`c12ee79` base implementation + follow-up GUI verification & bugfix commit; `main` untouched at `v1.0.0` `cd83fcf`).
+- Pushed cleanly to `origin/feature/smart-deck-organization` without force-pushing or merging into `main`.
 
 ---
 
-## 10. Honest Scope, Remaining Limitations & Manual Verification
+## 10. Honest Scope & Remaining Limitations
 
-- **What was executed directly:** Full unit suite, mocked failure paths, real Anki `26.05` SQLite `Collection` creation/edit/move/filtered-deck tests, and PyQt6 `QT_QPA_PLATFORM=offscreen` tests for `SequenceEditorDialog` and `InsightsHubDialog`.
-- **What was NOT executed automatically:** Interactive manual clicking through an open desktop Anki GUI window (`DISPLAY=:0`) installing the updated `.ankiaddon`, Windows/macOS Desktop execution, live remote `sync.ankiweb.net` sync, and physical mobile devices (`AnkiDroid` / `AnkiMobile`).
-- **Recommended Manual Verification Checklist:**
-  1. Install `dist/problem_solving_sequence.ankiaddon` in a test Anki Desktop profile and restart.
-  2. Open **Tools → Problem Solving → New Sequence**, confirm **Storage & Organization** defaults cleanly to `Problem Solving` in Light and Dark themes, create `Arrays` via **+ New Subdeck…**, and verify tags + saved deck placement in **Browse**.
-  3. Open **New Sequence** a second time and confirm `Problem Solving::Arrays` is remembered cleanly.
-  4. Edit an existing sequence from a non-`Problem Solving` deck via **My Sequences → Edit Sequence**, confirm its deck is preserved unless intentionally moved, verify Card Info `due`/`ivl`/`factor`/`reps` stay unchanged after moving, and test the **All decks** filter in **My Sequences**.
+- **Verified directly:** Offline pure-Python unit suite (`408 passed`), full Anki `26.05` + PyQt6 offscreen integration suite (`473 passed`), live Anki Desktop `26.05` GUI execution on Linux `DISPLAY=:0` (`Tests A`–`G`, `8` inspected screenshots, `0` `diagnostic.log` errors), and `verify_ankiaddon.py` package parity.
+- **Not performed / remaining manual environment checks:** Windows and macOS Anki Desktop GUI execution, Anki Desktop `24.06`–`25.x` runtime execution, live remote `sync.ankiweb.net` server sync, and physical mobile devices (`AnkiDroid` / `AnkiMobile`). Note also that within live Anki `26.05` `Test_A`–`Test_G`, Qt actions/widgets were triggered programmatically inside the real Anki GUI event loop rather than by human mouse/keyboard input.

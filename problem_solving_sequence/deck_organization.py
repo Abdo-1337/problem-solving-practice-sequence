@@ -113,6 +113,19 @@ def _deck_sort_key(name: str, *, root_name: str = DEFAULT_ROOT_DECK_NAME) -> Tup
     return (2, lowered)
 
 
+def expand_deck_filter_options(deck_names: Iterable[str]) -> List[str]:
+    """Expand deck paths into sorted hierarchical filter options including ancestors."""
+    expanded: set[str] = set()
+    for raw in deck_names or ():
+        clean = str(raw or "").strip()
+        if not clean:
+            continue
+        parts = [p.strip() for p in clean.split("::") if p.strip()]
+        for idx in range(1, len(parts) + 1):
+            expanded.add("::".join(parts[:idx]))
+    return sorted(expanded, key=lambda name: _deck_sort_key(name))
+
+
 def list_regular_decks(col: Any) -> List[DeckOption]:
     """Return all existing non-filtered decks ordered with Problem Solving first."""
     decks = _decks_manager(col)
