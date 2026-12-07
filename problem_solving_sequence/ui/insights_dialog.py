@@ -333,6 +333,14 @@ def make_insights_hub_dialog_class():
             self._topic_combo.currentIndexChanged.connect(self._apply_sequence_filters)
             filter_row.addWidget(self._topic_combo)
 
+            self._deck_combo = QComboBox()
+            if adj_min is not None:
+                self._deck_combo.setSizeAdjustPolicy(adj_min)
+                self._deck_combo.setMinimumContentsLength(9)
+            self._deck_combo.addItem("All decks", "")
+            self._deck_combo.currentIndexChanged.connect(self._apply_sequence_filters)
+            filter_row.addWidget(self._deck_combo)
+
             self._status_combo = QComboBox()
             if adj_min is not None:
                 self._status_combo.setSizeAdjustPolicy(adj_min)
@@ -782,6 +790,15 @@ def make_insights_hub_dialog_class():
             col = getattr(self._mw, "col", None)
             self._pairs, self._malformed_count = load_collection_sequences(col)
             sequences = [seq for _, seq in self._pairs]
+            deck_names: List[str] = []
+            try:
+                from ..deck_organization import get_note_deck
+                for note, _seq in self._pairs:
+                    opt = get_note_deck(col, note) if col is not None else None
+                    deck_names.append(opt.name if opt is not None else "")
+            except Exception:
+                deck_names = ["" for _ in self._pairs]
+            self._note_deck_names: List[str] = deck_names
             synced_state = None
             try:
                 from ..sync_store import has_collection_sync_api, reconcile_collection_state
@@ -794,8 +811,13 @@ def make_insights_hub_dialog_class():
             except Exception:
                 self._events = load_events()
 
-            self._list_items = build_sequence_list_items(sequences, self._events)
+            self._list_items = build_sequence_list_items(
+                sequences,
+                self._events,
+                deck_names=deck_names,
+            )
             self._refresh_topic_filter_options(sequences)
+            self._refresh_deck_filter_options(deck_names)
 
             tot_p = sum(len(s.problems) for s in sequences)
             done_p = sum(len(set(s.completed_problem_ids)) for s in sequences)
@@ -854,6 +876,20 @@ def make_insights_hub_dialog_class():
             idx = self._topic_combo.findData(prev)
             self._topic_combo.setCurrentIndex(idx if idx >= 0 else 0)
             self._topic_combo.blockSignals(False)
+
+        def _refresh_deck_filter_options(self, deck_names: List[str]) -> None:
+            from ..deck_organization import expand_deck_filter_options
+
+            prev = self._deck_combo.currentData() or ""
+            decks = expand_deck_filter_options(deck_names)
+            self._deck_combo.blockSignals(True)
+            self._deck_combo.clear()
+            self._deck_combo.addItem("All decks", "")
+            for dname in decks:
+                self._deck_combo.addItem(dname, dname)
+            idx = self._deck_combo.findData(prev)
+            self._deck_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self._deck_combo.blockSignals(False)
 
         def _is_dark_mode(self) -> bool:
             try:
@@ -923,6 +959,7 @@ def make_insights_hub_dialog_class():
                 status_filter=self._status_combo.currentData() or "",
                 difficulty_filter=self._diff_combo.currentData() or "",
                 progress_filter=self._progress_combo.currentData() or "",
+                deck_filter=self._deck_combo.currentData() or "",
                 sort_by=self._sort_combo.currentData() or "recent",
             )
             self._render_sequences_table(preserve_workspace=preserve_workspace)
@@ -958,6 +995,14 @@ def make_insights_hub_dialog_class():
             self._seq_table.blockSignals(True)
             self._seq_table.setUpdatesEnabled(False)
             try:
+                for old_r in range(self._seq_table.rowCount()):
+                    old_w = self._seq_table.cellWidget(old_r, 4)
+                    if old_w is not None:
+                        self._seq_table.removeCellWidget(old_r, 4)
+                        old_w.hide()
+                        old_w.setParent(None)
+                        old_w.deleteLater()
+                self._seq_table.clearContents()
                 self._seq_table.setRowCount(shown)
                 for row_idx, item in enumerate(self._filtered_items):
                     if prev_sid and item.sequence_id == prev_sid:
@@ -1030,9 +1075,15 @@ def make_insights_hub_dialog_class():
                 done_ids = set(seq.completed_problem_ids)
                 def_ids = set(seq.deferred_problem_ids)
                 done_count = len(done_ids)
+                row_sel = self._seq_table.currentRow()
+                deck_prefix = ""
+                if 0 <= row_sel < len(self._filtered_items):
+                    dk = (self._filtered_items[row_sel].deck_name or "").strip()
+                    if dk:
+                        deck_prefix = f"Deck: {dk} · "
                 self._study_plan_title.setText(seq.title)
                 self._study_plan_sub.setText(
-                    f"{seq.topic or 'General'} · {done_count} of {len(seq.problems)} completed · {seq.lifecycle_state().replace('_', ' ').title()}"
+                    f"{deck_prefix}{seq.topic or 'General'} · {done_count} of {len(seq.problems)} completed · {seq.lifecycle_state().replace('_', ' ').title()}"
                 )
                 dark = self._is_dark_mode()
                 t = get_tokens(dark)
@@ -1296,31 +1347,15 @@ def make_insights_hub_dialog_class():
                 showInfo("Select a sequence row first.", self)
                 return
             note, seq = pair
-            from ..editor import editor_state_from_sequence
-            from ..menu import persist_edited_note_with_undo
-            from .sequence_editor_dialog import make_sequence_editor_dialog_class
-
-            def _persist(new_seq: Sequence) -> None:
-                persist_edited_note_with_undo(
-                    self._mw.col,
-                    note,
-                    new_seq,
-                    update_collection=True,
-                    push_undo_snapshot=True,
-                )
-
-            DialogClass = make_sequence_editor_dialog_class()
-            dlg = DialogClass(
-                state=editor_state_from_sequence(seq),
-                parent=self,
-                on_save=_persist,
-            )
-            accepted_code = (
-                getattr(getattr(QDialog, "DialogCode", None), "Accepted", None)
-                or QDialog.Accepted
-            )
-            if dlg.exec() == accepted_code and dlg.result_sequence() is not None:
+            from ..menu import edit_existing_sequence_note
+            saved = edit_existing_sequence_note(self._mw, note, seq, parent=self)
+            if saved is not None:
                 tooltip("Sequence updated")
+                try:
+                    from ..dashboard_widget import refresh_main_dashboard_widget
+                    refresh_main_dashboard_widget(self._mw)
+                except Exception:
+                    pass
                 self.refresh_data()
 
     return InsightsHubDialog

@@ -35,6 +35,7 @@ EXPECTED_ROOT_FILES = [
     "analytics.py",
     "config.py",
     "dashboard_widget.py",
+    "deck_organization.py",
     "diagnostics.py",
     "editor.py",
     "menu.py",
