@@ -8,7 +8,7 @@ can run without Anki installed. Reviewer/menu hooks are registered lazily via
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 
 _INIT_DONE = False

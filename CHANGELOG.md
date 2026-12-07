@@ -2,12 +2,13 @@
 
 All notable changes to **Problem Solving — Practice Sequence** are documented here.
 
-## `Unreleased` (`feature/smart-deck-organization` — Smart Deck Organization)
+## `1.1.0` (Smart Deck Organization & Hierarchical Sequence Storage)
 
-### Added & Improved
-- **Hybrid Hierarchical Deck Organization (`deck_organization.py`, `menu.py`, `settings.py`):** Automatically creates/reuses a **`Problem Solving`** root deck as the default destination for new sequences, remembers `last_selected_deck_id` locally with safe fallback to `Problem Solving` if deleted/filtered, rejects filtered decks with clear errors, supports creating single or nested topic subdecks (`Problem Solving::Arrays`, `Problem Solving::Arrays::Prefix Sums`) cleanly without duplicates, and preserves existing sequence deck assignments on edit while allowing intentional moves via `col.set_deck(...)` without duplicating notes.
-- **Storage & Organization Editor Section (`ui/sequence_editor_dialog.py`):** Added a Rawdah-styled `STORAGE & ORGANIZATION` section pairing **Target deck** + **+ New Subdeck…** with auto-suggested, user-editable normalized **Tags** (`problem-solving`, topic, subdeck leaf, platform) that always preserve existing unrelated user tags.
-- **My Sequences Deck Integration (`analytics.py`, `ui/insights_dialog.py`):** Added an authoritative **All decks** hierarchical filter (`Problem Solving` matches subdecks too) and Study Plan deck display without duplicating sources of truth.
+### Added & Fixed
+- **Hybrid Hierarchical Deck Organization (`deck_organization.py`, `menu.py`, `settings.py`):** Automatically creates/reuses a **`Problem Solving`** root deck as the default destination for new sequences (without creating one deck per sequence or forcing subdecks), supports single and nested topic subdecks (`Problem Solving::Arrays`, `Problem Solving::Arrays::Prefix Sums`) with duplicate reuse, remembers `last_selected_deck_id` locally with safe fallback to `Problem Solving` if deleted/filtered, rejects filtered/invalid destinations cleanly without silent fallback to `Default`, and preserves existing sequence deck assignments on edit while allowing intentional moves via `col.set_deck(...)` without creating duplicates.
+- **Storage & Organization Editor Section (`ui/sequence_editor_dialog.py`):** Added a Rawdah-styled `STORAGE & ORGANIZATION` card pairing **Target deck** + **+ New Subdeck…** with auto-suggested, user-editable normalized **Tags** (`problem-solving`, normalized topic, subdeck leaf, platform) that always preserve existing unrelated user tags.
+- **My Sequences Hierarchical Filtering (`analytics.py`, `ui/insights_dialog.py`):** Added an **All decks** filter expanding hierarchical ancestor paths (`expand_deck_filter_options()` so `Problem Solving` appears even when notes reside only in child subdecks) and Study Plan deck metadata.
+- **Live GUI Fixes & Release Packaging:** Detached/hid removed column-4 `State` cell widgets before resizing `My Sequences` rows to eliminate ghost pill widgets, refreshed the DeckBrowser widget after hub edits, and built verified `dist/problem_solving_sequence.ankiaddon` (`246,309` bytes, `43` files, SHA-256 `aef8c0930effb95b296ffdd1711a57f32a4bacc7a78d5a904a61eff5e39fe40a`).
 
 ## `1.0.0` (First Stable Public Release)
 

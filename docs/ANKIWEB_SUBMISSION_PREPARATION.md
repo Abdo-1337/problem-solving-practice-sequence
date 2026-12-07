@@ -1,10 +1,10 @@
 # AnkiWeb Shared Add-ons Submission Preparation
 
-**Product:** Problem Solving — Practice Sequence (`problem_solving_sequence`)  
-**Target Release:** `v1.0.0` (First Stable Public Release)  
-**Audited Archive:** [`dist/problem_solving_sequence.ankiaddon`](../dist/problem_solving_sequence.ankiaddon) (`237,236` bytes, `42` files)  
-**Archive SHA-256:** `80fdb4de66a6fe0d3a16ab887ceac62107a811a1425d4b6f178b7551d504a248`  
-**Audit Date:** 2026-11-29  
+**Product:** Problem Solving — Practice Sequence (`problem_solving_sequence`)
+**Target Release:** `v1.1.0` (Smart Deck Organization Release — Update Existing AnkiWeb Listing)
+**Audited Archive:** [`dist/problem_solving_sequence.ankiaddon`](../dist/problem_solving_sequence.ankiaddon) (`246,309` bytes, `43` files)
+**Archive SHA-256:** `aef8c0930effb95b296ffdd1711a57f32a4bacc7a78d5a904a61eff5e39fe40a`
+**Audit Date:** 2026-12-07
 
 > **Immediate Finding Before Submission:** Public unauthenticated HTTP requests to `https://github.com/Abdo-1337/problem-solving-practice-sequence`, `/releases/tag/v0.9.0rc4`, and `raw.githubusercontent.com/...` currently return **HTTP 404** (while `https://github.com/Abdo-1337` returns **HTTP 200**). Ensure the GitHub repository visibility is switched to **Public** (and the release/tags are publicly visible) **before** submitting to AnkiWeb so that the Support Page link and embedded screenshot URLs resolve cleanly.
 
@@ -63,15 +63,15 @@ Inspected [`problem_solving_sequence/manifest.json`](../problem_solving_sequence
 {
     "package": "problem_solving_sequence",
     "name": "Problem Solving — Practice Sequence",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "min_point_version": 240600,
     "max_point_version": 0,
     "branch_index": 0,
-    "human_version": "1.0.0 — Rawdah Practice Workbench (Desktop + Mobile Companion)",
+    "human_version": "1.1.0 — Rawdah Practice Workbench (Smart Deck Organization)",
     "homepage": "https://github.com/Abdo-1337/problem-solving-practice-sequence"
 }
 ```
-- **Cross-File Consistency:** `__version__ = "1.0.0"` in [`problem_solving_sequence/__init__.py`](../problem_solving_sequence/__init__.py#L11), `version = "1.0.0"` in [`pyproject.toml`](../pyproject.toml#L3), `manifest.json`, `CHANGELOG.md`, `docs/RELEASE_NOTES.md`, `docs/RELEASE_READINESS.md`, `docs/COMPATIBILITY.md`, and `docs/USER_GUIDE.md` all match identically.
+- **Cross-File Consistency:** `__version__ = "1.1.0"` in [`problem_solving_sequence/__init__.py`](../problem_solving_sequence/__init__.py#L11), `version = "1.1.0"` in [`pyproject.toml`](../pyproject.toml#L3), `manifest.json`, `CHANGELOG.md`, `docs/RELEASE_NOTES.md`, `docs/RELEASE_READINESS.md`, `docs/COMPATIBILITY.md`, and `docs/USER_GUIDE.md` all match identically.
 - **Branch / Point Version Alignment:** `min_point_version: 240600` enforces Anki `24.06+` on manual `.ankiaddon` installs (`max_point_version: 0` leaves future versions uncapped). Set the AnkiWeb **Branches** minimum version to `24.06` to match.
 
 ### 3.3 External Dependencies & Privacy / Network Audit
@@ -133,6 +133,7 @@ True fluency in algorithms, data structures, systems, and mathematics comes from
 - **One sequence per Anki note:** Store 1–200 related problems (`Easy → Medium → Hard`) with learning objectives, expected time/space complexity, optional problem URLs (or offline problem books), hints, and solution notes.
 - **SRS-independent progression:** During review, use **↻ Repeat**, **→ Move on**, and **⏸ Mark for later** to advance cleanly from `Problem 1 of N → 2 of N` **without** touching Anki's `due`, `ivl`, `factor`, or `reps` SRS intervals.
 - **Interactive self-evaluation:** Reflect using **6 reasoning criteria** (independence, explanation clarity, edge cases, time complexity, space complexity, pattern transfer) and 3 attempt outcomes (*Solved independently*, *Solved with hints*, *Struggled*).
+- **Hierarchical Deck Organization (`v1.1.0`):** Organizes sequences under a default **`Problem Solving`** root deck with optional topic/nested subdecks (`Problem Solving::Arrays::Prefix Sums`), remembers your last-selected deck safely, generates normalized organization tags without overwriting user tags, preserves existing sequence decks on edit, and supports hierarchical **All decks** filtering inside **My Sequences**.
 - **Integrated Learning Platform (`Tools → Problem Solving`):**
   - **Insights Dashboard:** *Your Next Step* prioritization, 6 KPI summary cards, difficulty SVG donut, attempt breakdown, checklist habit depth, and time-window filtering (`All Time` / `30d` / `7d`).
   - **My Sequences & Interactive Problem Workspace:** Search/filter directory with color-coded lifecycle states (`Not started`, `Active`, `Expanded`, `Deferred`, `Completed`), live Study Plan drawer, 2-pane Problem Workspace, Sequence Editor (`Sort Easy → Hard`, Focus, Undo), and two-column Card Preview.
@@ -228,10 +229,10 @@ Every candidate screenshot in `docs/evidence/phase15/` and `docs/evidence/phase1
 
 ---
 
-## 7. Release Status: `v1.0.0` Ready for Publication
+## 7. Release Status: `v1.1.0` Ready for Existing AnkiWeb Listing Update
 
-`v1.0.0` (`dist/problem_solving_sequence.ankiaddon`, SHA-256 `80fdb4de66a6fe0d3a16ab887ceac62107a811a1425d4b6f178b7551d504a248`) has been built, verified with `scripts/verify_ankiaddon.py`, and validated across both the offline suite (`390 passed, 61 skipped`) and the full Anki `26.05` + PyQt6 offscreen suite (`451 passed, 0 failed, 0 skipped`).
+`v1.1.0` (`dist/problem_solving_sequence.ankiaddon`, `246,309` bytes, `43` files, SHA-256 `aef8c0930effb95b296ffdd1711a57f32a4bacc7a78d5a904a61eff5e39fe40a`) has been built from `main`, verified with `scripts/verify_ankiaddon.py`, and validated across offline unit tests (`408 passed, 65 skipped`), full Anki `26.05` + PyQt6 offscreen tests (`473 passed, 0 failed`), and live Anki Desktop `26.05` GUI verification (`Tests A`–`G`, `8` screenshots under `docs/evidence/smart_deck_organization/`).
 
-Before submitting to AnkiWeb:
-1. Ensure `https://github.com/Abdo-1337/problem-solving-practice-sequence` and the `v1.0.0` GitHub Release are **Public** (`200 OK` when logged out) so the Support Page and embedded `raw.githubusercontent.com` screenshots load cleanly.
-2. Upload `dist/problem_solving_sequence.ankiaddon` at `https://ankiweb.net/shared/addons` using the Title, Tags, Support Page, `24.06` Branch, and Description above.
+**Important:** Update the **existing** AnkiWeb add-on listing rather than creating a duplicate listing:
+1. Sign in to `https://ankiweb.net/shared/addons` and open your **existing** listing (`Edit` / `Upload New Version`, **do not** use Upload to create a brand-new add-on entry).
+2. Upload the `v1.1.0` `dist/problem_solving_sequence.ankiaddon` on the existing `24.06+` branch and update the listing description cleanly to highlight **Smart Deck Organization**.

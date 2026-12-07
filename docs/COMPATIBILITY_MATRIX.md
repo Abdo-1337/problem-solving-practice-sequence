@@ -1,4 +1,4 @@
-# Compatibility Matrix — Problem Solving Practice Sequence (`1.0.0`)
+# Compatibility Matrix — Problem Solving Practice Sequence (`1.1.0`)
 
 ## Anki Desktop Versions
 

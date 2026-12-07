@@ -1,6 +1,6 @@
 # Problem Solving — Practice Sequence
 
-**Version:** `1.0.0` · **Minimum Anki:** Desktop `24.06+` (Qt6, verified live on `26.05` Linux) · **License:** `AGPL-3.0-or-later`
+**Version:** `1.1.0` · **Minimum Anki:** Desktop `24.06+` (Qt6, verified live on `26.05` Linux) · **License:** `AGPL-3.0-or-later`
 
 An Anki Desktop add-on for structured **Easy → Medium → Hard** algorithmic and technical problem-solving progression inside single Anki notes—combining SRS-independent sequence workflows, optional 6-criterion self-evaluation, a local & AnkiWeb-synced journey/skill/analytics platform, and cross-device responsive review templates.
 

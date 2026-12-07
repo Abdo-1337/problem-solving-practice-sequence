@@ -1,15 +1,37 @@
-# Release Notes — Problem Solving — Practice Sequence (`v1.0.0`)
+# Release Notes — Problem Solving — Practice Sequence (`v1.1.0`)
 
-**Version:** `v1.0.0` — *First Stable Public Release*
-**Minimum Anki Version:** Anki Desktop >= `24.06` (`min_point_version: 240600`)  
-**Verified Live:** Anki Desktop `26.05` (Linux / Qt6)  
-**License:** `AGPL-3.0-or-later`  
-**Package:** `dist/problem_solving_sequence.ankiaddon` (`237,236` bytes, `42` files, SHA-256 `80fdb4de66a6fe0d3a16ab887ceac62107a811a1425d4b6f178b7551d504a248`)
-**Preserved Prior Archives (`dist/`):** `0.6.0` (`179213c5...`), `0.7.0` (`f0f27e57...`), `0.8.0` (`70e7204c...`), `0.9.0rc1` (`77eefce4...`), `0.9.0rc2` (`6d2a81f0...`), `0.9.0rc3` (`3c294a73a96bf99b2a95ed2c35df77b21286f54d97e3f6e427207466c439058a`)
+**Version:** `v1.1.0` — *Smart Deck Organization & Hierarchical Sequence Storage*
+**Minimum Anki Version:** Anki Desktop >= `24.06` (`min_point_version: 240600`)
+**Verified Live:** Anki Desktop `26.05` (Linux / Qt6)
+**License:** `AGPL-3.0-or-later`
+**Package:** `dist/problem_solving_sequence.ankiaddon` (`246,309` bytes, `43` files, SHA-256 `aef8c0930effb95b296ffdd1711a57f32a4bacc7a78d5a904a61eff5e39fe40a`)
 
 ---
 
-## Highlights in `v1.0.0` (Including `0.9.0rc4` Hardening)
+## What's New in `v1.1.0`
+
+1. **Hybrid Hierarchical Deck Organization (`deck_organization.py`, `menu.py`):**
+   - Automatically creates and defaults to a **`Problem Solving`** root deck for new sequences without creating one deck per sequence or forcing subdecks.
+   - Supports single-level (`Problem Solving::Arrays`) and nested (`Problem Solving::Arrays::Prefix Sums`) topic subdecks via **+ New Subdeck…** with duplicate reuse and invalid path/filtered-deck rejection (never falls back silently to `Default`).
+   - Preserves existing sequence decks on edit (even outside `Problem Solving`) and moves existing notes cleanly via `col.set_deck` without duplicating notes or altering `note.id`, UUIDs, progression, history, or SRS intervals.
+2. **Remembered Destination & Automatic Organization Tags (`settings.py`, `ui/sequence_editor_dialog.py`):**
+   - Persists `last_selected_deck_id` locally with safe fallback to `Problem Solving` if the remembered deck was deleted or filtered.
+   - Adds a Rawdah-styled **Storage & Organization** card (`Target deck`, `+ New Subdeck…`, `Tags`, `Suggest`) generating normalized tags (`problem-solving`, topic, subdeck leaf, platform) while preserving unrelated user tags.
+3. **Hierarchical `My Sequences` Deck Filter & Live GUI Bug Fixes (`analytics.py`, `ui/insights_dialog.py`):**
+   - Adds an authoritative **All decks** hierarchical filter (`expand_deck_filter_options()`), Study Plan deck metadata, DeckBrowser refresh after hub edits, and cleanup of removed `State` cell widgets when filtering down row counts.
+
+---
+
+## Testing Status (`1.1.0`)
+
+- **Automated suite with Anki `26.05` `app_packages` + PyQt6:** **`473` passed, `0` failed, `0` skipped** (`1` pre-existing pytest fixture deprecation warning).
+- **Offline repository suite (without `anki`/`aqt`/`PyQt6`):** **`408` passed, `65` skipped, `0` failed**.
+- **Package verification (`scripts/verify_ankiaddon.py`):** **PASS** (`43` archive root files including `deck_organization.py` & `LICENSE`, `version: 1.1.0`, `min_point_version: 240600`, AST & byte-for-byte parity).
+- **Live Anki Desktop `26.05` GUI verification (`DISPLAY=:0`) & Phase 16 baseline evidence:** See [`docs/SMART_DECK_ORGANIZATION_REPORT.md`](SMART_DECK_ORGANIZATION_REPORT.md) and [`docs/PHASE16_VERIFICATION_REPORT.md`](PHASE16_VERIFICATION_REPORT.md).
+
+---
+
+## Prior Baseline Highlights (`v1.0.0`)
 
 1. **Multi-Month Scale & Performance Engineering (`gamification/xp.py`, `quests.py`, `sync_store.py`):**
    - Eliminated $O(N^2)$ XP event replay bottleneck with $O(N + M)$ `evaluate_practice_events_batch()`, added SQLite internal-note `(id, mod, usn)` signature caching and direct SQLite suspension checks, and partitioned quest date scopes in one pass—maintaining sub-second latency (`0.0766s` XP replay, `0.1674s` insights, `0.7190s` journey snapshot, `0.00079s` warm sync reconcile, `9.96 MB` peak memory) at `550` sequences / `11,000` problems / `52,000` events.
@@ -22,9 +44,4 @@
 
 ---
 
-## Testing Status (`1.0.0`)
-
-- **Automated suite with Anki `26.05` `app_packages` + PyQt6:** **`451` passed, `0` failed, `0` skipped** (`1` pytest fixture deprecation warning).
-- **Offline repository suite (without `anki`/`aqt`/`PyQt6`):** **`390` passed, `61` skipped, `0` failed**.
-- **Package verification (`scripts/verify_ankiaddon.py`):** **PASS** (`42` archive root files including `LICENSE`, `version: 1.0.0`, `min_point_version: 240600`, AST & byte-for-byte parity).
-- **Phase 16 Baseline Evidence (Chromium responsive & live Anki `26.05` smoke check):** See [`docs/PHASE16_VERIFICATION_REPORT.md`](PHASE16_VERIFICATION_REPORT.md).
+- **v1.0.0 Baseline Verification:** `451 passed` (Anki `26.05` PyQt6 offscreen), `390 passed, 61 skipped` (offline); see [`docs/PHASE16_VERIFICATION_REPORT.md`](PHASE16_VERIFICATION_REPORT.md).

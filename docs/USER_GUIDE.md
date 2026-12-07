@@ -1,6 +1,6 @@
 # Problem Solving — Practice Sequence: User Guide
 
-**Version:** `1.0.0` · **License:** AGPL-3.0-or-later · **Platform:** Anki Desktop (`24.06+`, verified live on `26.05`) + Companion Mobile/Web View
+**Version:** `1.1.0` · **License:** AGPL-3.0-or-later · **Platform:** Anki Desktop (`24.06+`, verified live on `26.05`) + Companion Mobile/Web View
 
 ---
 

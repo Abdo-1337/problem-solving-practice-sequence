@@ -1,4 +1,4 @@
-# Known Limitations & Scope (`1.0.0`)
+# Known Limitations & Scope (`1.1.0`)
 
 Honest summary of architectural boundaries and known constraints:
 
